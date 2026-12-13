@@ -113,14 +113,35 @@ function seed() {
   return {
     hotel: { name: 'Pilot hotel', tz: 'America/Chicago' },
     roles, people: [shelby, maria, carlos, luis, alex], tasks, tips,
-    runs: [], alerts: [], log: [], jobs: [], candidates: [], drafts: [], dismissed: [],
+    runs: [], alerts: [], log: [], jobs: [], candidates: [], drafts: [], dismissed: [], sops: seedSops(), rooms: seedRooms(), plan: {},
   };
 }
+
+
+// The hotel's own procedures. Rosa answers only from these and from the task steps.
+function seedSops() {
+  const k = (topic_en, topic_es, words, en, es) => ({ id: id('sop'), topic_en, topic_es, words, en, es });
+  return [
+    k('Guest lost an item', 'Huésped perdió algo', 'lost found item left behind forgot olvidó perdió objeto', 'Look in the lost and found log first. If it is there, check the guest’s ID before you hand it over and write the date. If not, take their phone number and tell them we will call within 24 hours.', 'Busque primero en el registro de objetos perdidos. Si está, revise la identificación del huésped antes de entregarlo y anote la fecha. Si no, tome su teléfono y dígale que le llamamos en 24 horas.'),
+    k('Late checkout request', 'Salida tarde', 'late checkout check out salida tarde extend hora', 'Honors Gold and Diamond: up to 2:00 PM if the room is not needed for an arrival. Everyone else: up to 1:00 PM, ask the manager on duty for later. Tell housekeeping in one tap so they skip the room until then.', 'Honors Gold y Diamond: hasta las 2:00 PM si el cuarto no se necesita para una llegada. Los demás: hasta la 1:00 PM; para más tarde pregunte al gerente en turno. Avise a limpieza con un toque para que deje el cuarto para después.'),
+    k('Chemical spill or splash', 'Derrame o salpicadura de químico', 'chemical spill splash eyes skin químico derrame ojos piel bleach cloro', 'Step back and keep others away. Splash on skin or eyes: rinse with water for 15 minutes. Check the label and the safety data sheet in the laundry room. Tell your lead and report it in the app with a photo.', 'Aléjese y mantenga a otros lejos. Si le salpica en la piel o los ojos: enjuague con agua 15 minutos. Revise la etiqueta y la hoja de seguridad en la lavandería. Avise a su jefe y repórtelo en la app con foto.'),
+    k('Key card does not work', 'La llave no funciona', 'key card door not working llave tarjeta puerta no abre', 'Ask for ID and check the name on the reservation. Make a new key. If the new key fails too, tell maintenance: the lock battery may be low.', 'Pida identificación y revise el nombre en la reservación. Haga una llave nueva. Si tampoco funciona, avise a mantenimiento: puede ser la batería de la cerradura.'),
+    k('Guest asks for extra towels', 'Huésped pide toallas', 'towels extra linen toallas blancos sábanas almohada pillow', 'Bring them within 15 minutes. Tap “Extra linen” on the room so the count at checkout stays right and the card hold is not affected.', 'Llévelas en menos de 15 minutos. Toque “Blancos extra” en el cuarto para que el conteo al salir esté bien y no afecte el depósito.'),
+    k('Do not disturb sign', 'Letrero de no molestar', 'dnd do not disturb no molestar sign letrero', 'Do not knock. Tap DND on the room. If the sign is still up after 2:00 PM, tell the front desk so they can call the guest. After 2 days in a row, the manager does a welfare check.', 'No toque la puerta. Marque DND en el cuarto. Si el letrero sigue después de las 2:00 PM, avise a recepción para que llamen al huésped. Después de 2 días seguidos, el gerente revisa que todo esté bien.'),
+  ];
+}
+// Pilot rooms: 4 floors. Credits: checkout 1.0, stayover 0.5. Minutes: checkout 30, stayover 15.
+function seedRooms() {
+  const out = []; const kinds = ['co', 'so', 'co', 'vc', 'so', 'co', 'so', 'vc', 'co', 'so', 'co', 'ooo'];
+  for (let f = 1; f <= 4; f++) for (let n = 1; n <= 12; n++) out.push({ no: `${f}${String(n).padStart(2, '0')}`, floor: f, kind: kinds[(n + f) % kinds.length] });
+  return out;
+}
+export const ROOM_KIND = { co: { en: 'Checkout', es: 'Salida', credit: 1, min: 30 }, so: { en: 'Stayover', es: 'Ocupado', credit: .5, min: 15 }, vc: { en: 'Vacant clean', es: 'Limpio', credit: 0, min: 0 }, ooo: { en: 'Out of order', es: 'Fuera de servicio', credit: 0, min: 0 } };
 
 export class LocalStore {
   constructor() {
     try { this.db = JSON.parse(localStorage.getItem(KEY)) || seed(); } catch { this.db = seed(); }
-    for (const k of ['jobs', 'candidates', 'drafts', 'dismissed', 'runs', 'alerts', 'log', 'tips']) if (!Array.isArray(this.db[k])) this.db[k] = [];
+    for (const k of ['jobs', 'candidates', 'drafts', 'dismissed', 'runs', 'alerts', 'log', 'tips', 'sops', 'rooms']) if (!Array.isArray(this.db[k])) this.db[k] = [];
     this.save();
   }
   save() { try { localStorage.setItem(KEY, JSON.stringify(this.db)); } catch (e) { console.warn('save failed', e); } }
@@ -223,6 +244,50 @@ export class LocalStore {
     return list[(day + p.name.length) % list.length];
   }
 
+
+  // Make your own copy of any role, then change what you need.
+  copyRole(rid) {
+    const r = this.role(rid); const n = { ...r, id: undefined, name_en: r.name_en + ' (copy)', name_es: r.name_es ? r.name_es + ' (copia)' : '', dashboard: false };
+    const nr = this.upsertRole(n);
+    this.tasksForRole(rid).filter(t => !t.basic).forEach(t => this.upsertTask({ ...JSON.parse(JSON.stringify(t)), id: undefined, role_id: nr.id, steps: t.steps.map(s => ({ ...s, id: id('s') })) }));
+    return nr;
+  }
+  // Ask Rosa: answers only from the hotel's own procedures and task steps.
+  ask(q, lang) {
+    const words = (q || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').split(/[^a-z0-9]+/).filter(w => w.length > 2);
+    if (!words.length) return null;
+    const norm = (t) => (t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+    const score = (text) => words.reduce((s, w) => s + (norm(text).includes(w) ? 1 : 0), 0);
+    let best = null;
+    this.db.sops.forEach(k => { const sc = score(k.words + ' ' + k.topic_en + ' ' + k.topic_es) * 2 + score(k.en + ' ' + k.es); if (sc > (best?.sc || 0)) best = { sc, title: lang === 'es' ? k.topic_es : k.topic_en, text: lang === 'es' ? k.es : k.en, source: 'Hotel procedure' }; });
+    this.db.tasks.forEach(t => { const all = t.title_en + ' ' + t.title_es + ' ' + t.steps.map(s => s.label_en + ' ' + s.label_es).join(' '); const sc = score(all);
+      if (sc > (best?.sc || 0)) best = { sc, title: lang === 'es' ? (t.title_es || t.title_en) : t.title_en, text: t.steps.map((s, i) => `${i + 1}. ${lang === 'es' ? (s.label_es || s.label_en) : s.label_en}`).join('\n'), source: 'Task steps', task_id: t.id }; });
+    return best && best.sc >= 2 ? best : null;
+  }
+  // Rooms: assign by floor and workload credits; predicted ready time per room.
+  assignRooms(startHour = 9) {
+    const hks = this.db.people.filter(p => p.roles.includes('r_hk'));
+    const plan = { day: this.today(), by: {}, ready: {} };
+    if (!hks.length) { this.db.plan = plan; this.save(); return plan; }
+    const load = Object.fromEntries(hks.map(h => [h.id, 0])); const floorOf = {};
+    const work = this.db.rooms.filter(r => ROOM_KIND[r.kind].credit > 0).sort((a, b) => a.floor - b.floor || a.no.localeCompare(b.no));
+    // Home floor per housekeeper so each one stays on as few floors as possible.
+    const floors = [...new Set(work.map(r => r.floor))];
+    floors.forEach((f, i) => { floorOf[f] = hks[i % hks.length].id; });
+    const target = work.reduce((s, r) => s + ROOM_KIND[r.kind].credit, 0) / hks.length;
+    work.forEach(r => { let who = floorOf[r.floor]; if (load[who] + ROOM_KIND[r.kind].credit > target + .5) who = Object.keys(load).sort((a, b) => load[a] - load[b])[0];
+      plan.by[r.no] = who; load[who] += ROOM_KIND[r.kind].credit; });
+    this.db.plan = plan; this.readyTimes(startHour); this.audit('rooms assigned', `${work.length} rooms`); this.save(); return plan;
+  }
+  readyTimes(startHour = 9) {
+    const plan = this.db.plan; plan.ready = {}; const clock = {};
+    // Checkouts first (they sell tonight), then stayovers.
+    const order = Object.keys(plan.by).map(no => this.db.rooms.find(r => r.no === no)).sort((a, b) => (a.kind === 'co' ? 0 : 1) - (b.kind === 'co' ? 0 : 1) || a.no.localeCompare(b.no));
+    order.forEach(r => { const who = plan.by[r.no]; clock[who] = (clock[who] || startHour * 60) + ROOM_KIND[r.kind].min; plan.ready[r.no] = clock[who]; });
+  }
+  moveRoom(no, pid) { this.db.plan.by[no] = pid; this.readyTimes(); this.audit('room moved', `${no} to ${this.person(pid)?.name}`); this.save(); }
+  roomsFor(pid) { const p = this.db.plan || {}; return Object.keys(p.by || {}).filter(no => p.by[no] === pid).map(no => ({ ...this.db.rooms.find(r => r.no === no), ready: p.ready[no] })).sort((a, b) => a.ready - b.ready); }
+
   // ---------- hiring ----------
   // Whoever holds the Hiring role owns hiring. No one: the property lead.
   hiringOwner() { return this.db.people.find(p => p.roles.includes('r_hr')) || this.lead(); }
@@ -231,8 +296,9 @@ export class LocalStore {
   addJob(j) {
     const r = this.role(j.role_id); const hotel = this.db.hotel.name;
     j.id = id('j'); j.status = 'draft'; j.created_at = new Date().toISOString();
-    j.ad_en = `${hotel} is hiring: ${r.name_en}.\nPay: $${j.pay} an hour. Shifts: ${j.shifts}.\nPaid training in English or Spanish. No experience needed for most jobs.\nTo apply, text APPLY to ${j.phone || 'the hotel number'} or scan the QR code at the front desk. You pick your interview time.\n${hotel} is an equal opportunity employer.`;
-    j.ad_es = `${hotel} está contratando: ${r.name_es || r.name_en}.\nPago: $${j.pay} la hora. Turnos: ${j.shifts}.\nCapacitación pagada en español o inglés. Para la mayoría de los puestos no se necesita experiencia.\nPara aplicar, mande APPLY por texto al ${j.phone || 'número del hotel'} o escanee el código QR en la recepción. Usted escoge la hora de su entrevista.\n${hotel} es un empleador que ofrece igualdad de oportunidades.`;
+    const qs = (j.questions || []).filter(Boolean);
+    j.ad_en = `${hotel} is hiring: ${r.name_en}.\nPay: $${j.pay} an hour. Shifts: ${j.shifts}.\nPaid training in English or Spanish. No experience needed for most jobs.\nTo apply, text APPLY to ${j.phone || 'the hotel number'} or scan the QR code at the front desk. You pick your interview time.${qs.length ? `\nWhen you text, we'll ask: ${qs.join(' ')}` : ''}\n${hotel} is an equal opportunity employer.`;
+    j.ad_es = `${hotel} está contratando: ${r.name_es || r.name_en}.\nPago: $${j.pay} la hora. Turnos: ${j.shifts}.\nCapacitación pagada en español o inglés. Para la mayoría de los puestos no se necesita experiencia.\nPara aplicar, mande APPLY por texto al ${j.phone || 'número del hotel'} o escanee el código QR en la recepción. Usted escoge la hora de su entrevista.${(j.questions_es || []).filter(Boolean).length ? `\nAl mandar texto le preguntaremos: ${j.questions_es.filter(Boolean).join(' ')}` : ''}\n${hotel} es un empleador que ofrece igualdad de oportunidades.`;
     this.db.jobs.unshift(j); this.audit('job ad drafted', r.name_en); this.save(); return j;
   }
   slots(daysAhead = 1) {
@@ -287,6 +353,7 @@ export class LocalStore {
     const rnd = () => Math.random().toString(36).slice(2, 8);
     if (r === 'r2') c.link = { 'Zoom': `https://zoom.us/j/${Math.floor(1e9 + Math.random() * 9e9)}`, 'Microsoft Teams': `https://teams.microsoft.com/l/meetup-join/${rnd()}`, 'Phone': '' }[c.video] ?? `https://meet.google.com/omx-${rnd()}`;
     c.history.push({ at: new Date().toISOString(), what: `${r === 'r1' ? 'Round 1' : 'Round 2'} time picked by the candidate` });
+    c.history.push({ at: new Date().toISOString(), what: 'Rosa will remind them the day before and 2 hours before' });
     this.save();
   }
   // A person decides every pass, no and offer. Rosa only drafts the message that follows.

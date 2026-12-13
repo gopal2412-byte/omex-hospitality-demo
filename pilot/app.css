@@ -129,3 +129,8 @@ textarea.inp{min-height:96px;resize:vertical}
 @media(prefers-reduced-motion:reduce){.in>*,.toast{animation:none}.sosfull{animation:none}}
 .note{font-size:13px;color:var(--muted);margin-top:24px}
 @media(max-width:520px){.wrap{padding-left:20px;padding-right:20px}.row .meta{display:none}.stats b{font-size:36px}}
+.line{display:flex;align-items:center;gap:16px;padding:16px 0;border-top:1px solid var(--line)}
+.line:first-child{border-top:0}
+.line .tx{flex:1}
+.line .tx b{display:block;font-size:17px;font-weight:600}
+.line .tx span{display:block;font-size:13px;color:var(--muted);margin-top:2px}

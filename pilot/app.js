@@ -1,5 +1,5 @@
 import { P } from './icons.js';
-import { LocalStore, IMPORTANCE, WHEN, STEP_TYPES, lockFor } from './store.js';
+import { LocalStore, IMPORTANCE, WHEN, STEP_TYPES, lockFor, ROOM_KIND } from './store.js';
 
 const S = new LocalStore();
 const $app = document.getElementById('app');
@@ -71,6 +71,7 @@ function vHome() {
    <div class="stack">
     <a class="row" href="#m/roles">${I('list')}<div class="tx"><b>Roles and tasks</b><span>Add any role, its tasks and how important each one is</span></div>${I('chev')}</a>
     <a class="row" href="#h">${I('users')}<div class="tx"><b>Hiring</b><span>Owner: ${esc(S.hiringOwner().name)} · ${S.d.candidates.filter(c => !['hired', 'not-now'].includes(c.stage)).length} active</span></div>${I('chev')}</a>
+    <a class="row" href="#m/rooms">${I('bed')}<div class="tx"><b>Rooms today</b><span>Rosa splits rooms by floor and workload, with ready times</span></div>${I('chev')}</a>
     <a class="row" href="#m/people">${I('users')}<div class="tx"><b>People</b><span>Give anyone any role, set the property lead</span></div>${I('chev')}</a>
     <a class="row" href="#m/practice">${I('eye')}<div class="tx"><b>See it as staff will</b><span>Practice mode, orange screen, nothing saved</span></div>${I('chev')}</a>
     <a class="row" href="#m/settings">${I('doc')}<div class="tx"><b>Settings and data</b><span>Hotel name, copy setup to another device</span></div>${I('chev')}</a>
@@ -82,6 +83,7 @@ function alertCard(a) {
   const t = S.d.tasks.find(x => x.id === a.task_id); const who = S.person(a.person_id); const to = S.person(a.to);
   const title = t ? esc(t.title_en) : 'Task';
   if (a.kind === 'sos') return `<div class="alert"><div class="who">${I('alert')}SOS</div><p>${esc(who?.name)} pressed SOS.</p><p class="why">${fmt(a.at)}. Call them now. If anyone is hurt, call 911.</p><div class="foot"><button class="btn pri" data-ack="${a.id}">I’m on it</button></div></div>`;
+  if (a.kind === 'ask') return `<div class="alert done"><div class="who">${I('spark')}Missing procedure</div><p>“${esc(a.q)}”</p><p class="why">${esc(who?.name)} asked Rosa and it isn’t in the hotel’s procedures yet. ${fmt(a.at)}.</p>${a.ack ? '' : `<div class="foot"><button class="btn" data-ack="${a.id}">Noted</button></div>`}</div>`;
   if (a.kind === 'offer') { const c = S.cand(a.cand_id); return `<div class="alert done"><div class="who">${I('doc')}Offer to approve</div><p>${esc(c?.name)}</p><p class="why">${esc(who?.name)} wants to make an offer. Offers always come to you.</p>${a.ack ? '' : `<div class="foot"><a class="btn pri" href="#h/cand/${a.cand_id}">Read and approve</a></div>`}</div>`; }
   const done = a.kind === 'done';
   const head = done ? 'Done' : a.kind === 'missed-crit' ? 'Critical · missed' : 'High · missed';
@@ -138,7 +140,7 @@ function vRole(id) {
    <p class="hint">${pct > 85 ? I('alert') + 'Rosa: this is more than 85% of the shift. Move something to Normal or another role.' : I('check') + 'Fits the shift.'}${load.crit > 5 ? ' Rosa: more than 5 Critical tasks. Keep Critical for what truly can’t wait.' : ''}</p></div>
   ${['crit', 'high', 'norm'].map(k => { const g = tasks.filter(t => t.importance === k); return `<h2>${lvl(k)}<span class="n">${g.length} tasks</span></h2><div class="stack">${g.map(t => `<a class="row ${k === 'crit' ? 'crit' : ''}" href="#m/task/${t.id}"><div class="tx"><b>${esc(t.title_en)}</b><span>${esc(WHEN[t.when].en)}${t.target_min ? ` · ${t.target_min} min` : ''} · ${t.steps.length} step${t.steps.length === 1 ? '' : 's'}${t.locked ? ` · Locked: ${esc(t.locked)}` : ''}${t.owner_person_id ? ` · Owner: ${esc(S.person(t.owner_person_id)?.name)}` : ''}</span></div>${I('chev')}</a>`).join('') || `<div class="card" style="color:var(--muted);font-size:15px">None</div>`}</div>`; }).join('')}
   <a class="row new" style="margin-top:16px" href="#m/task/new/${r.id}">${I('plus')}<div class="tx"><b>Add a task</b><span>Steps, proof and how important it is</span></div></a>
-  <div class="foot"><button class="btn red" data-delrole="${r.id}">Delete role</button></div>`}
+  <div class="foot"><button class="btn" data-copyrole="${r.id}">${I('doc')}Make your own copy</button><button class="btn red" data-delrole="${r.id}">Delete role</button></div>`}
   </div>`;
 }
 
@@ -226,6 +228,9 @@ function vStaffHome() {
   <p class="eye">${T('Today', 'Hoy')} · ${doneN} / ${tasks.length}</p>
   <h1>${T('Hi', 'Hola')}, ${esc(p.name)}.</h1>
   ${next ? `<button class="btn pri big" data-start="${next.id}">${I('chev')}${T('Start', 'Empezar')}: ${esc(tt(next, 'title'))}</button>` : `<div class="rosa"><div class="who">${I('check')}${T('All done', 'Todo listo')}</div><p>${T('Every task is done. Thank you.', 'Todas las tareas están listas. Gracias.')}</p></div>`}
+  <a class="row" href="#s/ask" style="margin-top:16px">${I('spark')}<div class="tx"><b>${T('Ask Rosa how', 'Pregunte a Rosa cómo')}</b><span>${T('Answers from this hotel’s procedures', 'Respuestas de los procedimientos del hotel')}</span></div>${I('chev')}</a>
+  ${(() => { const rs = S.roomsFor(p.id); if (!p.roles.includes('r_hk') || !rs.length || S.d.plan.day !== S.today()) return '';
+    return `<h2>${I('bed')}${T('My rooms today', 'Mis cuartos hoy')}<span class="n">${rs.length}</span></h2><div class="card" style="padding:8px 20px">${rs.map(r => `<div class="line" style="padding:12px 0"><div class="tx"><b>${r.no}</b><span>${esc(ROOM_KIND[r.kind][L()])}</span></div><span style="color:var(--muted);font-size:15px">${T('about', 'aprox.')} ${hhmm(r.ready)}</span></div>`).join('')}</div>`; })()}
   ${p.roles.includes('r_hr') && !sess.practice ? `<a class="row" href="#h" style="margin-top:16px">${I('users')}<div class="tx"><b>${T('Hiring', 'Contratación')}</b><span>${S.d.drafts.filter(d => d.status === 'waiting' && d.approver === p.id).length} ${T('to approve', 'por aprobar')} · ${S.d.candidates.filter(c => !['hired', 'not-now'].includes(c.stage)).length} ${T('active', 'activos')}</span></div>${I('chev')}</a>` : ''}
   ${['crit', 'high', 'norm'].map(k => { const g = tasks.filter(t => t.importance === k); if (!g.length) return '';
     return `<h2>${lvl(k)}</h2><div class="stack">${g.map(t => { const run = sess.practice ? (sess.pdone?.includes(t.id) ? { status: 'done' } : null) : S.runFor(t.id, p.id);
@@ -323,6 +328,9 @@ function vJobNew(roleId) {
    <label class="f">Hourly pay ($)</label><input class="inp" name="pay" inputmode="decimal" required placeholder="11.00" value="11.00">
    <label class="f">Shifts</label><input class="inp" name="shifts" required value="7:00 AM–3:30 PM, weekends included">
    <label class="f">Text-to-apply number</label><input class="inp" name="phone" placeholder="(210) 555-0100">
+   <label class="f">Screening questions (job-related only)</label>
+   ${[['Which shifts can you work?', '¿Qué turnos puede trabajar?'], ['Can you work weekends?', '¿Puede trabajar fines de semana?'], ['When can you start?', '¿Cuándo puede empezar?']].map((q, i) => `<div class="two" style="margin-bottom:8px"><input class="inp" name="q${i}" value="${q[0]}"><input class="inp" name="qes${i}" value="${q[1]}"></div>`).join('')}
+   <p class="hint">${I('lock')}No questions about age, family, health, religion, national origin or past pay. Answers are shown to the hiring owner as given; Rosa never scores them.</p>
    <div class="foot"><button class="btn pri" type="submit">${I('spark')}Rosa, write the ad</button></div></form></div>`;
 }
 
@@ -378,6 +386,37 @@ function vFlags() {
    <div class="foot" style="display:grid;grid-template-columns:2fr 1fr 1fr"><a class="btn pri" href="#${x.go}">${esc(x.yes)}</a><button class="btn" data-dismiss="${esc(x.key)}">No</button><a class="btn" href="#${x.go}">Change</a></div></div>`).join('')}</div>`;
 }
 
+
+// ---------- rooms ----------
+const hhmm = (m) => { const h = Math.floor(m / 60), mm = m % 60; return `${((h + 11) % 12) + 1}:${String(mm).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
+function vRooms() {
+  const plan = S.d.plan || {}; const hks = S.d.people.filter(p => p.roles.includes('r_hk'));
+  const assigned = plan.day === S.today() && Object.keys(plan.by || {}).length;
+  const work = S.d.rooms.filter(r => ROOM_KIND[r.kind].credit > 0);
+  return `<div class="wrap in">${header({ back: '#m' })}<p class="eye">Housekeeping · ${S.today()}</p><h1>Rooms today</h1>
+  <p class="sub">${work.length} rooms to clean: ${S.d.rooms.filter(r => r.kind === 'co').length} checkouts, ${S.d.rooms.filter(r => r.kind === 'so').length} stayovers. Rosa splits them by floor and workload; you can move any room.</p>
+  ${hks.length ? '' : `<div class="lock">${I('alert')}<div><b>No one holds the Housekeeper role</b><span>Give the role to someone in People first.</span></div></div>`}
+  <div class="foot" style="margin-top:0"><button class="btn pri" data-assign ${hks.length ? '' : 'disabled'}>${I('spark')}${assigned ? 'Rosa, re-plan the rooms' : 'Rosa, assign the rooms'}</button></div>
+  ${assigned ? `<div class="grid2" style="margin-top:8px">${hks.map(h => { const rs = S.roomsFor(h.id); const cr = rs.reduce((s, r) => s + ROOM_KIND[r.kind].credit, 0);
+    const late = rs.length && rs[rs.length - 1].ready > 15 * 60 + 30;
+    return `<div><h2>${esc(h.name)}<span class="n">${cr} credits · done about ${rs.length ? hhmm(rs[rs.length - 1].ready) : '—'}</span></h2>${late ? `<div class="lock" style="margin-bottom:8px">${I('alert')}<div><b>Rosa: runs past the 3:30 PM shift end</b><span>Call in another housekeeper, or leave safe checkouts for tomorrow. Overtime needs your OK.</span></div></div>` : ''}<div class="stack">${rs.map(r => `<div class="row" style="min-height:56px;padding:8px 16px">${I(r.kind === 'co' ? 'bed' : 'check')}<div class="tx"><b>${r.no}</b><span>${ROOM_KIND[r.kind].en} · ready about ${hhmm(r.ready)}</span></div>
+      <select class="inp" style="width:auto;min-height:44px;font-size:15px" data-move="${r.no}" aria-label="Move room ${r.no}">${hks.map(x => `<option value="${x.id}" ${x.id === h.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>`).join('')}</div></div>`; }).join('')}</div>` : ''}
+  <p class="note">Checkout 1 credit, stayover ½. Checkouts first so rooms sell sooner. Each housekeeper sees only their own list, never a ranking.</p></div>`;
+}
+
+// ---------- ask Rosa ----------
+let lastAsk = null;
+function vAsk() {
+  const a = lastAsk;
+  return `<div class="wrap narrow in">${header({ staff: true })}<p class="eye">${T('Ask Rosa', 'Pregunte a Rosa')}</p><h1>${T('How do I…?', '¿Cómo hago…?')}</h1>
+  <p class="sub">${T('Rosa answers from this hotel’s own procedures.', 'Rosa contesta con los procedimientos de este hotel.')}</p>
+  <form id="askForm"><input class="inp" name="q" autocomplete="off" placeholder="${T('Type or use the mic on your keyboard', 'Escriba o use el micrófono del teclado')}" value="${esc(a?.q || '')}"><div class="foot"><button class="btn pri" type="submit">${I('spark')}${T('Ask', 'Preguntar')}</button></div></form>
+  ${a ? (a.hit ? `<div class="rosa" style="margin-top:16px"><div class="who">${I('spark')}${esc(a.hit.title)}</div><p class="why" style="white-space:pre-wrap;color:var(--fg);font-size:17px">${esc(a.hit.text)}</p><p class="why" style="font-size:13px">${T('From', 'De')}: ${a.hit.source === 'Hotel procedure' ? T('hotel procedure', 'procedimiento del hotel') : T('task steps', 'pasos de la tarea')}</p></div>`
+    : `<div class="lock" style="margin-top:16px">${I('lock')}<div><b>${T('That isn’t in our procedures yet.', 'Eso todavía no está en nuestros procedimientos.')}</b><span>${T('Ask your lead. Rosa tells the manager so it can be added.', 'Pregunte a su jefe. Rosa avisa al gerente para que se agregue.')}</span></div></div>`) : ''}
+  <h2>${T('Try', 'Pruebe')}</h2><div class="chips">${S.d.sops.slice(0, 4).map(k => `<button class="chip" data-askq="${esc(L() === 'es' ? k.topic_es : k.topic_en)}">${esc(L() === 'es' ? k.topic_es : k.topic_en)}</button>`).join('')}</div>
+  <div class="foot"><a class="btn" href="#s">${I('left')}${T('Back to my tasks', 'Volver a mis tareas')}</a></div></div>`;
+}
+
 // ---------- router ----------
 function render() {
   const h = location.hash.slice(1); const parts = h.split('/'); const p = me();
@@ -390,11 +429,12 @@ function render() {
   }
   else if (parts[0] === 's' || !isMgr(p) || sess.practice) {
     if (parts[1] === 'task') html = vStep(parts[2], parts[3]);
+    else if (parts[1] === 'ask') html = vAsk();
     else if (parts[1] === 'done') html = vDone(parts[2]);
     else html = vStaffHome();
   } else {
     const v = parts[1];
-    html = v === 'roles' ? vRoles() : v === 'role' ? vRole(parts[2]) : v === 'task' ? vTask(parts[2], parts[3]) : v === 'people' ? vPeople() : v === 'person' ? vPerson(parts[2]) : v === 'alerts' ? vAlerts() : v === 'settings' ? vSettings() : v === 'practice' ? vPractice() : vHome();
+    html = v === 'roles' ? vRoles() : v === 'role' ? vRole(parts[2]) : v === 'task' ? vTask(parts[2], parts[3]) : v === 'people' ? vPeople() : v === 'person' ? vPerson(parts[2]) : v === 'alerts' ? vAlerts() : v === 'settings' ? vSettings() : v === 'practice' ? vPractice() : v === 'rooms' ? vRooms() : vHome();
   }
   $app.innerHTML = html;
   if (!h.startsWith('s/task')) window.scrollTo(0, 0);
@@ -438,6 +478,9 @@ document.addEventListener('click', async (e) => {
   if (d.act === 'copyexport') { try { await navigator.clipboard.writeText(S.exportJSON()); toast('Setup code copied'); } catch { const box = document.getElementById('importBox'); box.value = S.exportJSON(); box.select(); toast('Copy the code from the box'); } return; }
   if (d.act === 'import') { try { S.importJSON(document.getElementById('importBox').value); toast('Setup loaded'); go('m'); render(); } catch (err) { toast('That code didn’t work: ' + err.message); } return; }
   if (d.act === 'reset') { if (b.dataset.sure) { S.reset(); sess.pid = null; saveSess(); go(''); render(); } else { b.dataset.sure = 1; b.textContent = 'Tap again to reset everything'; } return; }
+  if (d.copyrole) { const nr = S.copyRole(d.copyrole); toast('Copy made. Rename it and change what you need.'); go('m/role/' + nr.id); return; }
+  if ('assign' in d) { S.assignRooms(); toast('Rooms assigned'); render(); return; }
+  if (d.askq) { lastAsk = { q: d.askq, hit: S.ask(d.askq, L()) }; render(); return; }
   // hiring
   if (d.approve) { const box = document.getElementById('dt-' + d.approve); S.approveDraft(d.approve, box?.value); toast('Sent'); render(); return; }
   if (d.pick) { const [cid, i] = d.pick.split('/'); S.pickSlot(cid, +i); toast('Booked'); render(); return; }
@@ -484,6 +527,7 @@ document.addEventListener('input', (e) => {
 
 document.addEventListener('change', (e) => {
   const el = e.target;
+  if (el.dataset.move) { S.moveRoom(el.dataset.move, el.value); toast(`Room ${el.dataset.move} moved`); render(); return; }
   if (el.dataset.photo && el.files?.[0]) {
     const img = new Image(); const url = URL.createObjectURL(el.files[0]);
     img.onload = () => { const c = document.createElement('canvas'); const k = 480 / Math.max(img.width, img.height); c.width = img.width * k; c.height = img.height * k; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); proof[el.dataset.photo] = c.toDataURL('image/jpeg', .7); URL.revokeObjectURL(url); render(); };
@@ -504,8 +548,9 @@ document.addEventListener('submit', (e) => {
     S.upsertPerson({ ...(id !== 'new' ? { id } : {}), name: fd.get('name').trim(), lang: pick('lang') || 'en', roles: pick('roles') || [], lead: !!pick('lead') });
     toast('Saved'); go('m/people');
   }
-  if (f.id === 'jobForm') { const j = S.addJob({ role_id: fd.get('role_id'), pay: (+fd.get('pay') || 0).toFixed(2), shifts: fd.get('shifts').trim(), phone: fd.get('phone').trim() }); go('h/job/' + j.id); }
+  if (f.id === 'jobForm') { const j = S.addJob({ role_id: fd.get('role_id'), pay: (+fd.get('pay') || 0).toFixed(2), shifts: fd.get('shifts').trim(), phone: fd.get('phone').trim(), questions: [0, 1, 2].map(i => (fd.get('q' + i) || '').trim()), questions_es: [0, 1, 2].map(i => (fd.get('qes' + i) || '').trim()) }); go('h/job/' + j.id); }
   if (f.id === 'candForm') { const c = S.addCandidate({ name: fd.get('name').trim(), phone: fd.get('phone').trim(), job_id: fd.get('job_id'), source: pick('source') || 'Text', lang: pick('lang') || 'en' }); toast('Rosa drafted the reply'); go('h/cand/' + c.id); }
+  if (f.id === 'askForm') { const q = fd.get('q').trim(); lastAsk = { q, hit: S.ask(q, L()) }; if (q && !lastAsk.hit && !sess.practice) { S.notify({ kind: 'ask', person_id: sess.pid, to: S.lead()?.id, why: 'Property lead', q }); S.save(); } render(); }
   if (f.id === 'hotelForm') { S.d.hotel.name = fd.get('name').trim() || S.d.hotel.name; S.save(); toast('Saved'); render(); }
 });
 
