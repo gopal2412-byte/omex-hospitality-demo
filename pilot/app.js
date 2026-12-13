@@ -62,6 +62,7 @@ function vHome() {
   <p class="sub">${mine.length ? `${mine.length} ${mine.length === 1 ? 'thing needs' : 'things need'} you.` : 'Nothing needs you right now.'}</p>
   <div class="stats"><div><b>${S.d.roles.length}</b><span>Roles</span></div><div><b>${S.d.tasks.length}</b><span>Tasks</span></div><div><b>${crit}</b><span>Critical</span></div></div>
   <div class="grid2"><div>
+   ${vFlags()}
    <h2>Needs you<span class="n"><a class="pill" href="#m/alerts">All alerts</a></span></h2>
    <div class="stack">${mine.slice(0, 4).map(alertCard).join('') || `<div class="card"><span style="color:var(--muted)">All clear. Missed Critical tasks and finished tasks you own show here.</span></div>`}</div>
    ${tip ? `<h2>Today’s best practice</h2><div class="rosa"><div class="who">${I('light')}Knowledge corner</div><p>${esc(tip.en)}</p><p class="why">${esc(tip.why)} Source: ${esc(tip.source)}.</p></div>` : ''}
@@ -69,6 +70,7 @@ function vHome() {
    <h2>Set up the team</h2>
    <div class="stack">
     <a class="row" href="#m/roles">${I('list')}<div class="tx"><b>Roles and tasks</b><span>Add any role, its tasks and how important each one is</span></div>${I('chev')}</a>
+    <a class="row" href="#h">${I('users')}<div class="tx"><b>Hiring</b><span>Owner: ${esc(S.hiringOwner().name)} · ${S.d.candidates.filter(c => !['hired', 'not-now'].includes(c.stage)).length} active</span></div>${I('chev')}</a>
     <a class="row" href="#m/people">${I('users')}<div class="tx"><b>People</b><span>Give anyone any role, set the property lead</span></div>${I('chev')}</a>
     <a class="row" href="#m/practice">${I('eye')}<div class="tx"><b>See it as staff will</b><span>Practice mode, orange screen, nothing saved</span></div>${I('chev')}</a>
     <a class="row" href="#m/settings">${I('doc')}<div class="tx"><b>Settings and data</b><span>Hotel name, copy setup to another device</span></div>${I('chev')}</a>
@@ -80,6 +82,7 @@ function alertCard(a) {
   const t = S.d.tasks.find(x => x.id === a.task_id); const who = S.person(a.person_id); const to = S.person(a.to);
   const title = t ? esc(t.title_en) : 'Task';
   if (a.kind === 'sos') return `<div class="alert"><div class="who">${I('alert')}SOS</div><p>${esc(who?.name)} pressed SOS.</p><p class="why">${fmt(a.at)}. Call them now. If anyone is hurt, call 911.</p><div class="foot"><button class="btn pri" data-ack="${a.id}">I’m on it</button></div></div>`;
+  if (a.kind === 'offer') { const c = S.cand(a.cand_id); return `<div class="alert done"><div class="who">${I('doc')}Offer to approve</div><p>${esc(c?.name)}</p><p class="why">${esc(who?.name)} wants to make an offer. Offers always come to you.</p>${a.ack ? '' : `<div class="foot"><a class="btn pri" href="#h/cand/${a.cand_id}">Read and approve</a></div>`}</div>`; }
   const done = a.kind === 'done';
   const head = done ? 'Done' : a.kind === 'missed-crit' ? 'Critical · missed' : 'High · missed';
   const chain = (a.chain || []).map(c => `${esc(S.person(c.who)?.name)} (${esc(c.why)}${c.after ? `, +${c.after} min` : ''})`).join(' → ');
@@ -223,6 +226,7 @@ function vStaffHome() {
   <p class="eye">${T('Today', 'Hoy')} · ${doneN} / ${tasks.length}</p>
   <h1>${T('Hi', 'Hola')}, ${esc(p.name)}.</h1>
   ${next ? `<button class="btn pri big" data-start="${next.id}">${I('chev')}${T('Start', 'Empezar')}: ${esc(tt(next, 'title'))}</button>` : `<div class="rosa"><div class="who">${I('check')}${T('All done', 'Todo listo')}</div><p>${T('Every task is done. Thank you.', 'Todas las tareas están listas. Gracias.')}</p></div>`}
+  ${p.roles.includes('r_hr') && !sess.practice ? `<a class="row" href="#h" style="margin-top:16px">${I('users')}<div class="tx"><b>${T('Hiring', 'Contratación')}</b><span>${S.d.drafts.filter(d => d.status === 'waiting' && d.approver === p.id).length} ${T('to approve', 'por aprobar')} · ${S.d.candidates.filter(c => !['hired', 'not-now'].includes(c.stage)).length} ${T('active', 'activos')}</span></div>${I('chev')}</a>` : ''}
   ${['crit', 'high', 'norm'].map(k => { const g = tasks.filter(t => t.importance === k); if (!g.length) return '';
     return `<h2>${lvl(k)}</h2><div class="stack">${g.map(t => { const run = sess.practice ? (sess.pdone?.includes(t.id) ? { status: 'done' } : null) : S.runFor(t.id, p.id);
       return `<button class="row ${k === 'crit' ? 'crit' : ''} ${run?.status === 'done' ? 'done' : ''}" data-start="${t.id}">${I(run?.status === 'done' ? 'check' : (S.role(t.role_id)?.icon || 'list'))}<div class="tx"><b>${esc(tt(t, 'title'))}</b><span>${esc(WHEN[t.when][L()])}${t.target_min ? ` · ${t.target_min} min` : ''}</span></div>${I('chev')}</button>`; }).join('')}</div>`; }).join('')}
@@ -271,6 +275,109 @@ function vDone(tid) {
   return `<div class="wrap narrow">${header({ staff: true })}<div class="done-hero in">${I('check')}<h1>${T('Done. Thank you.', 'Listo. Gracias.')}</h1><p class="sub">${esc(tt(t, 'title'))}${t.owner_person_id ? ' · ' + T('Sent to', 'Enviado a') + ' ' + esc(S.person(chain[0]?.who)?.name) : ''}</p><button class="btn pri big" data-act="staffhome">${T('Next task', 'Siguiente tarea')}</button></div></div>`;
 }
 
+
+// ---------- hiring ----------
+const STAGE = {
+  'new': ['Reply to send', 'clock'], 'r1-invited': ['Round 1: waiting for their pick', 'send'], 'r1-scheduled': ['Round 1 booked', 'clock'],
+  'r1-pass': ['Round 2 invite to send', 'send'], 'r2-invited': ['Round 2: waiting for their pick', 'send'], 'r2-scheduled': ['Round 2 video booked', 'eye'],
+  'offer-draft': ['Offer waiting for the GM', 'doc'], 'offer-sent': ['Offer sent', 'doc'], 'hired': ['Hired', 'check'], 'decline-draft': ['Thank-you note to send', 'send'], 'not-now': ['Not now', 'circle'],
+};
+const canHire = (p) => p && (isMgr(p) || p.roles.includes('r_hr'));
+const backFor = () => isMgr(me()) ? '#m' : '#s';
+const fmtSlot = (iso) => new Date(iso).toLocaleString('en-US', { weekday: 'short', month: '2-digit', day: '2-digit', year: 'numeric', hour: 'numeric', minute: '2-digit' }).replace(',', '');
+const HRULES = `<div class="chips" style="margin-top:16px">${[['lock', 'Rosa never scores, ranks or rejects'], ['send', 'Every message approved before it goes'], ['camera', 'No recording without written consent']].map(r => `<span class="tag">${I(r[0])}${r[1]}</span>`).join('')}</div>`;
+
+function draftBox(d) {
+  const mine = d.approver === sess.pid; const who = S.person(d.approver)?.name;
+  const label = { r1: 'Round 1 invite', r2: 'Round 2 video invite', decline: 'Thank-you note', offer: 'Offer letter' }[d.kind];
+  return `<div class="rosa"><div class="who">${I('spark')}Rosa drafted · ${label}</div>
+   ${mine ? `<textarea class="inp" style="margin-top:12px;min-height:${d.kind === 'offer' ? 300 : 240}px;font-size:15px" id="dt-${d.id}">${esc(d.text)}</textarea>
+   <div class="foot"><button class="btn pri" data-approve="${d.id}">${I('send')}Approve and send</button></div>`
+   : `<p class="why" style="white-space:pre-wrap;margin-top:12px">${esc(d.text)}</p><p class="why">Waiting for ${esc(who)} to approve.</p>`}</div>`;
+}
+
+function vHire() {
+  const owner = S.hiringOwner();
+  const myDrafts = S.d.drafts.filter(d => d.status === 'waiting' && d.approver === sess.pid);
+  const active = S.d.candidates.filter(c => !['hired', 'not-now'].includes(c.stage));
+  const closed = S.d.candidates.filter(c => ['hired', 'not-now'].includes(c.stage));
+  const crow = (c) => { const j = S.job(c.job_id); const st = STAGE[c.stage];
+    return `<a class="row" href="#h/cand/${c.id}">${I(st[1])}<div class="tx"><b>${esc(c.name)}</b><span>${esc(S.role(j?.role_id)?.name_en || '')} · ${st[0]}${c.r1_at && c.stage === 'r1-scheduled' ? ' · ' + fmtSlot(c.r1_at) : ''}${c.r2_at && c.stage === 'r2-scheduled' ? ' · ' + fmtSlot(c.r2_at) : ''}</span></div>${I('chev')}</a>`; };
+  return `<div class="wrap narrow in">${header({ back: backFor() })}<p class="eye">Hiring · owner: ${esc(owner.name)}</p><h1>Hiring</h1>
+  <p class="sub">Rosa writes the ads and every message. ${esc(owner.name)} approves each one and decides every round.</p>
+  ${myDrafts.length ? `<h2>Needs your approval<span class="n">${myDrafts.length}</span></h2><div class="stack">${myDrafts.map(d => `<div><p class="hint" style="margin:0 0 8px">${I('users')}To ${esc(S.cand(d.cand_id)?.name)}</p>${draftBox(d)}</div>`).join('')}</div>` : ''}
+  <h2>Candidates<span class="n">${active.length} active</span></h2>
+  <div class="stack">${active.map(crow).join('') || '<div class="card" style="color:var(--muted);font-size:15px">No one yet. Post a job, or add someone who texted or walked in.</div>'}
+   <a class="row new" href="#h/add">${I('plus')}<div class="tx"><b>Add an applicant</b><span>Texted APPLY, scanned the QR code, came from Indeed or walked in</span></div></a></div>
+  <h2>Job ads<span class="n">${S.d.jobs.length}</span></h2>
+  <div class="stack">${S.d.jobs.map(j => `<a class="row" href="#h/job/${j.id}">${I(S.role(j.role_id)?.icon || 'brief')}<div class="tx"><b>${esc(S.role(j.role_id)?.name_en)}</b><span>$${esc(j.pay)} an hour · ${esc(j.shifts)} · ${{ draft: 'Draft to approve', approved: 'Approved, ready to post', posted: 'Posted' }[j.status]}</span></div>${I('chev')}</a>`).join('')}
+   <a class="row new" href="#h/job/new">${I('plus')}<div class="tx"><b>New job ad</b><span>Pick the role; Rosa writes it in English and Spanish</span></div></a></div>
+  ${closed.length ? `<h2>Closed<span class="n">${closed.length}</span></h2><div class="stack">${closed.map(crow).join('')}</div>` : ''}
+  ${HRULES}</div>`;
+}
+
+function vJobNew(roleId) {
+  return `<div class="wrap narrow in">${header({ back: '#h' })}<p class="eye">Hiring</p><h1>New job ad</h1><p class="sub">Three answers. Rosa writes the rest.</p>
+  <form id="jobForm" class="card">
+   <label class="f" style="margin-top:0">Role</label><select class="inp" name="role_id">${S.d.roles.filter(r => !r.dashboard && r.id !== 'r_hr').map(r => `<option value="${r.id}" ${r.id === roleId ? 'selected' : ''}>${esc(r.name_en)}</option>`).join('')}</select>
+   <label class="f">Hourly pay ($)</label><input class="inp" name="pay" inputmode="decimal" required placeholder="11.00" value="11.00">
+   <label class="f">Shifts</label><input class="inp" name="shifts" required value="7:00 AM–3:30 PM, weekends included">
+   <label class="f">Text-to-apply number</label><input class="inp" name="phone" placeholder="(210) 555-0100">
+   <div class="foot"><button class="btn pri" type="submit">${I('spark')}Rosa, write the ad</button></div></form></div>`;
+}
+
+function vJob(id) {
+  const j = S.job(id); if (!j) return vHire();
+  return `<div class="wrap narrow in">${header({ back: '#h' })}<p class="eye">Job ad · ${{ draft: 'Draft', approved: 'Approved', posted: 'Posted' }[j.status]}</p><h1>${esc(S.role(j.role_id)?.name_en)}</h1>
+  <div class="grid2" style="gap:8px"><div class="card"><b style="font-size:13px;color:var(--muted)">ENGLISH</b><p style="white-space:pre-wrap;margin:8px 0 0">${esc(j.ad_en)}</p></div><div class="card"><b style="font-size:13px;color:var(--muted)">ESPAÑOL</b><p style="white-space:pre-wrap;margin:8px 0 0">${esc(j.ad_es)}</p></div></div>
+  ${j.status === 'draft' ? `<div class="foot"><button class="btn pri" data-jobapprove="${j.id}">${I('check')}Approve the ad</button></div>`
+   : `<h2>Post it</h2><div class="stack">
+     <button class="row" data-copyad="${j.id}">${I('doc')}<div class="tx"><b>Copy the ad</b><span>Paste it on Indeed’s free employer site, Facebook or WorkInTexas.com</span></div></button>
+     <div class="row">${I('globe')}<div class="tx"><b>QR code and text-to-apply</b><span>Print the ad with “Text APPLY to ${esc(j.phone || 'the hotel number')}” at the front desk</span></div></div>
+     ${j.status === 'approved' ? `<button class="btn pri big" data-jobposted="${j.id}">Mark as posted</button>` : `<p class="hint">${I('check')}Posted ${fmt(j.posted_at)}.</p>`}</div>
+     <p class="note">Indeed only lets approved partners post through an app, so the hiring owner posts the ad. Applicants still come here.</p>`}
+  </div>`;
+}
+
+function vAdd() {
+  return `<div class="wrap narrow in">${header({ back: '#h' })}<p class="eye">Hiring</p><h1>Add an applicant</h1><p class="sub">Rosa drafts the round 1 invite with 3 times to pick from.</p>
+  <form id="candForm" class="card">
+   <label class="f" style="margin-top:0">Name</label><input class="inp" name="name" required>
+   <label class="f">Phone</label><input class="inp" name="phone" inputmode="tel" placeholder="(210) 555-0123">
+   <label class="f">Job</label><select class="inp" name="job_id" required>${S.d.jobs.map(j => `<option value="${j.id}">${esc(S.role(j.role_id)?.name_en)} · $${esc(j.pay)}</option>`).join('')}</select>
+   ${S.d.jobs.length ? '' : `<p class="hint">${I('alert')}Make a job ad first.</p>`}
+   <label class="f">Came from</label><div class="chips" data-group="source">${['Text', 'QR code', 'Indeed', 'Walk-in', 'Referral'].map((x, i) => `<button type="button" class="chip" aria-pressed="${i === 0}" data-val="${x}">${x}</button>`).join('')}</div>
+   <label class="f">Language</label><div class="chips" data-group="lang">${[['en', 'English'], ['es', 'Español']].map(([k, n], i) => `<button type="button" class="chip" aria-pressed="${i === 0}" data-val="${k}">${n}</button>`).join('')}</div>
+   <div class="foot"><button class="btn pri" type="submit" ${S.d.jobs.length ? '' : 'disabled'}>Add and draft the reply</button></div></form></div>`;
+}
+
+function vCand(id) {
+  const c = S.cand(id); if (!c) return vHire();
+  const j = S.job(c.job_id); const d = S.d.drafts.find(x => x.cand_id === c.id && x.status === 'waiting');
+  const owner = S.hiringOwner(); const decider = sess.pid === owner.id || me()?.lead;
+  let act = '';
+  if (d) act = draftBox(d);
+  else if (c.stage === 'r1-invited' || c.stage === 'r2-invited') act = `<div class="card"><b>Waiting for ${esc(c.name)} to pick a time</b><p class="hint">Pilot: tap the time they replied with.</p><div class="stack" style="margin-top:12px">${(c.slots || []).map((s, i) => `<button class="btn" data-pick="${c.id}/${i}">${i + 1}) ${fmtSlot(s)}</button>`).join('')}</div></div>`;
+  else if (c.stage === 'r1-scheduled') act = `<div class="card"><b>Round 1: ${fmtSlot(c.r1_at)}</b><p class="hint">${I('users')}${decider ? 'After the interview, you decide.' : `${esc(owner.name)} decides.`}</p>
+    ${decider ? `<label class="f">Round 2 by video</label><div class="chips" data-group="video">${['Google Meet', 'Zoom', 'Microsoft Teams', 'Phone'].map((x, i) => `<button type="button" class="chip" aria-pressed="${i === 0}" data-val="${x}">${x}</button>`).join('')}</div>
+    <div class="foot"><button class="btn pri" data-decide="${c.id}/pass1">Passed round 1</button><button class="btn" data-decide="${c.id}/no">Not now</button></div>` : ''}</div>`;
+  else if (c.stage === 'r2-scheduled') act = `<div class="card"><b>Round 2 by ${esc(c.video || 'video')}: ${fmtSlot(c.r2_at)}</b>${c.link && c.video !== 'Phone' ? `<p class="hint">${I('eye')}Link sent (sample in the pilot): ${esc(c.link)}</p>` : ''}
+    ${decider ? `<div class="foot"><button class="btn pri" data-decide="${c.id}/offer">Make an offer</button><button class="btn" data-decide="${c.id}/no">Not now</button></div>` : ''}</div>`;
+  else if (c.stage === 'offer-sent') act = `<div class="card"><b>Offer sent</b><p class="hint">Pilot: tap when they reply YES.</p><div class="foot"><button class="btn pri" data-hire="${c.id}">${I('check')}Accepted: add to the team</button></div></div>`;
+  else if (c.stage === 'hired') act = `<div class="rosa"><div class="who">${I('check')}Hired</div><p>${esc(c.name)} is on the team as ${esc(S.role(j?.role_id)?.name_en)}.</p><p class="why">Onboarding tasks (I-9 by day 3, My needs, practice with a buddy) are in their app.</p></div>`;
+  return `<div class="wrap narrow in">${header({ back: '#h' })}<p class="eye">${esc(S.role(j?.role_id)?.name_en || '')} · ${STAGE[c.stage][0]}</p><h1>${esc(c.name)}</h1>
+  <p class="sub">${esc(c.phone || 'No phone')} · ${esc(c.source)} · ${c.lang === 'es' ? 'Español' : 'English'}</p>
+  ${act}
+  <h2>History</h2><div class="card">${c.history.map(h => `<div style="font-size:15px;padding:6px 0;border-top:1px solid var(--line)"><span style="color:var(--muted);font-size:13px">${fmt(h.at)}</span><br>${esc(h.what)}</div>`).join('')}</div>
+  ${HRULES}</div>`;
+}
+
+function vFlags() {
+  const f = S.rosaFlags(); if (!f.length) return '';
+  return `<h2>Rosa suggests<span class="n">${f.length}</span></h2><div class="stack">${f.slice(0, 4).map(x => `<div class="rosa"><div class="who">${I(x.icon)}Rosa suggests</div><p>${esc(x.title)}</p><p class="why">${esc(x.why)}</p>
+   <div class="foot" style="display:grid;grid-template-columns:2fr 1fr 1fr"><a class="btn pri" href="#${x.go}">${esc(x.yes)}</a><button class="btn" data-dismiss="${esc(x.key)}">No</button><a class="btn" href="#${x.go}">Change</a></div></div>`).join('')}</div>`;
+}
+
 // ---------- router ----------
 function render() {
   const h = location.hash.slice(1); const parts = h.split('/'); const p = me();
@@ -278,6 +385,9 @@ function render() {
   document.documentElement.lang = L();
   let html;
   if (!p) html = vSignIn();
+  else if (parts[0] === 'h' && canHire(p) && !sess.practice) {
+    html = parts[1] === 'job' ? (parts[2] === 'new' ? vJobNew(parts[3]) : vJob(parts[2])) : parts[1] === 'cand' ? vCand(parts[2]) : parts[1] === 'add' ? vAdd() : vHire();
+  }
   else if (parts[0] === 's' || !isMgr(p) || sess.practice) {
     if (parts[1] === 'task') html = vStep(parts[2], parts[3]);
     else if (parts[1] === 'done') html = vDone(parts[2]);
@@ -328,6 +438,16 @@ document.addEventListener('click', async (e) => {
   if (d.act === 'copyexport') { try { await navigator.clipboard.writeText(S.exportJSON()); toast('Setup code copied'); } catch { const box = document.getElementById('importBox'); box.value = S.exportJSON(); box.select(); toast('Copy the code from the box'); } return; }
   if (d.act === 'import') { try { S.importJSON(document.getElementById('importBox').value); toast('Setup loaded'); go('m'); render(); } catch (err) { toast('That code didn’t work: ' + err.message); } return; }
   if (d.act === 'reset') { if (b.dataset.sure) { S.reset(); sess.pid = null; saveSess(); go(''); render(); } else { b.dataset.sure = 1; b.textContent = 'Tap again to reset everything'; } return; }
+  // hiring
+  if (d.approve) { const box = document.getElementById('dt-' + d.approve); S.approveDraft(d.approve, box?.value); toast('Sent'); render(); return; }
+  if (d.pick) { const [cid, i] = d.pick.split('/'); S.pickSlot(cid, +i); toast('Booked'); render(); return; }
+  if (d.decide) { const [cid, v] = d.decide.split('/'); if (v === 'pass1') { const vid = document.querySelector('[data-group=video] [aria-pressed=true]')?.dataset.val; S.cand(cid).video = vid || 'Google Meet'; }
+    S.decide(cid, v, sess.pid); toast(v === 'offer' ? 'Offer drafted. It goes to the GM to approve.' : 'Rosa drafted the next message'); render(); return; }
+  if (d.hire) { const np = S.hire(d.hire); toast(`${np.name} added to the team`); render(); return; }
+  if (d.jobapprove) { S.job(d.jobapprove).status = 'approved'; S.save(); toast('Ad approved'); render(); return; }
+  if (d.jobposted) { const j = S.job(d.jobposted); j.status = 'posted'; j.posted_at = new Date().toISOString(); S.save(); render(); return; }
+  if (d.copyad) { const j = S.job(d.copyad); try { await navigator.clipboard.writeText(j.ad_en + '\n\n' + j.ad_es); toast('Ad copied in English and Spanish'); } catch { toast('Copy was blocked here. Select the text above.'); } return; }
+  if (d.dismiss) { S.dismiss(d.dismiss); render(); return; }
   // staff
   if (d.act === 'tipok') { sess.tipDay = S.today(); saveSess(); render(); return; }
   if (d.start) { proof = {}; go(`s/task/${d.start}/0`); return; }
@@ -384,6 +504,8 @@ document.addEventListener('submit', (e) => {
     S.upsertPerson({ ...(id !== 'new' ? { id } : {}), name: fd.get('name').trim(), lang: pick('lang') || 'en', roles: pick('roles') || [], lead: !!pick('lead') });
     toast('Saved'); go('m/people');
   }
+  if (f.id === 'jobForm') { const j = S.addJob({ role_id: fd.get('role_id'), pay: (+fd.get('pay') || 0).toFixed(2), shifts: fd.get('shifts').trim(), phone: fd.get('phone').trim() }); go('h/job/' + j.id); }
+  if (f.id === 'candForm') { const c = S.addCandidate({ name: fd.get('name').trim(), phone: fd.get('phone').trim(), job_id: fd.get('job_id'), source: pick('source') || 'Text', lang: pick('lang') || 'en' }); toast('Rosa drafted the reply'); go('h/cand/' + c.id); }
   if (f.id === 'hotelForm') { S.d.hotel.name = fd.get('name').trim() || S.d.hotel.name; S.save(); toast('Saved'); render(); }
 });
 

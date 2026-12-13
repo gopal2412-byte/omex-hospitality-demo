@@ -113,13 +113,14 @@ function seed() {
   return {
     hotel: { name: 'Pilot hotel', tz: 'America/Chicago' },
     roles, people: [shelby, maria, carlos, luis, alex], tasks, tips,
-    runs: [], alerts: [], log: [],
+    runs: [], alerts: [], log: [], jobs: [], candidates: [], drafts: [], dismissed: [],
   };
 }
 
 export class LocalStore {
   constructor() {
     try { this.db = JSON.parse(localStorage.getItem(KEY)) || seed(); } catch { this.db = seed(); }
+    for (const k of ['jobs', 'candidates', 'drafts', 'dismissed', 'runs', 'alerts', 'log', 'tips']) if (!Array.isArray(this.db[k])) this.db[k] = [];
     this.save();
   }
   save() { try { localStorage.setItem(KEY, JSON.stringify(this.db)); } catch (e) { console.warn('save failed', e); } }
@@ -163,8 +164,10 @@ export class LocalStore {
   // The tasks one person sees today, in the order the wizard shows them.
   tasksFor(pid) {
     const p = this.person(pid); if (!p) return [];
+    const seenBasic = new Set();
     return this.db.tasks
       .filter(t => t.published && ((t.role_id && p.roles.includes(t.role_id)) || t.person_id === pid))
+      .filter(t => !t.basic || (!seenBasic.has(t.title_en) && seenBasic.add(t.title_en)))
       .sort((a, b) => IMPORTANCE[a.importance].order - IMPORTANCE[b.importance].order || WHEN[a.when].order - WHEN[b.when].order);
   }
   tasksForRole(rid) {
@@ -219,6 +222,111 @@ export class LocalStore {
     const day = Math.floor(Date.now() / 864e5);
     return list[(day + p.name.length) % list.length];
   }
+
+  // ---------- hiring ----------
+  // Whoever holds the Hiring role owns hiring. No one: the property lead.
+  hiringOwner() { return this.db.people.find(p => p.roles.includes('r_hr')) || this.lead(); }
+  job(id) { return this.db.jobs.find(j => j.id === id); }
+  cand(id) { return this.db.candidates.find(c => c.id === id); }
+  addJob(j) {
+    const r = this.role(j.role_id); const hotel = this.db.hotel.name;
+    j.id = id('j'); j.status = 'draft'; j.created_at = new Date().toISOString();
+    j.ad_en = `${hotel} is hiring: ${r.name_en}.\nPay: $${j.pay} an hour. Shifts: ${j.shifts}.\nPaid training in English or Spanish. No experience needed for most jobs.\nTo apply, text APPLY to ${j.phone || 'the hotel number'} or scan the QR code at the front desk. You pick your interview time.\n${hotel} is an equal opportunity employer.`;
+    j.ad_es = `${hotel} está contratando: ${r.name_es || r.name_en}.\nPago: $${j.pay} la hora. Turnos: ${j.shifts}.\nCapacitación pagada en español o inglés. Para la mayoría de los puestos no se necesita experiencia.\nPara aplicar, mande APPLY por texto al ${j.phone || 'número del hotel'} o escanee el código QR en la recepción. Usted escoge la hora de su entrevista.\n${hotel} es un empleador que ofrece igualdad de oportunidades.`;
+    this.db.jobs.unshift(j); this.audit('job ad drafted', r.name_en); this.save(); return j;
+  }
+  slots(daysAhead = 1) {
+    const out = []; const d = new Date(); d.setDate(d.getDate() + daysAhead);
+    while (out.length < 3) { const wd = d.getDay(); if (wd !== 0 && wd !== 6) { out.push(new Date(d.getFullYear(), d.getMonth(), d.getDate(), 10).toISOString()); if (out.length < 3) out.push(new Date(d.getFullYear(), d.getMonth(), d.getDate(), 14).toISOString()); } d.setDate(d.getDate() + 1); }
+    return out.slice(0, 3);
+  }
+  addCandidate(c) {
+    c.id = id('c'); c.stage = 'new'; c.at = new Date().toISOString(); c.history = [{ at: c.at, what: `Applied by ${c.source}` }];
+    this.db.candidates.unshift(c); this.draftFor(c, 'r1'); this.save(); return c;
+  }
+  // Rosa drafts every message. Nothing goes out until a person approves it.
+  draftFor(c, kind) {
+    const j = this.job(c.job_id); const r = j && this.role(j.role_id); const hotel = this.db.hotel.name; const es = c.lang === 'es';
+    // Dates stay month first (MM/DD/YYYY) in both languages.
+    const fmtSlot = (iso) => { const d = new Date(iso); const wd = d.toLocaleDateString(es ? 'es-US' : 'en-US', { weekday: 'long' });
+      const md = d.toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric' }); const tm = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+      return `${wd} ${md}, ${tm}`; };
+    const role = r ? (es ? (r.name_es || r.name_en) : r.name_en) : '';
+    let text = '', approver = this.hiringOwner().id, slots = null;
+    if (kind === 'r1') { slots = this.slots(1);
+      text = es ? `Hola ${c.name}, gracias por aplicar para ${role} en ${hotel}. Escoja la hora de su primera entrevista (en persona o por teléfono, 15 minutos):\n${slots.map((s, i) => `${i + 1}) ${fmtSlot(s)}`).join('\n')}\nResponda con 1, 2 o 3.`
+        : `Hi ${c.name}, thanks for applying for ${role} at ${hotel}. Pick a time for your first interview (in person or by phone, 15 minutes):\n${slots.map((s, i) => `${i + 1}) ${fmtSlot(s)}`).join('\n')}\nReply 1, 2 or 3.`; }
+    if (kind === 'r2') { slots = this.slots(2);
+      text = es ? `Hola ${c.name}, gracias por su entrevista. Le invitamos a una segunda entrevista por video (${c.video || 'Google Meet'}, 20 minutos). Escoja una hora:\n${slots.map((s, i) => `${i + 1}) ${fmtSlot(s)}`).join('\n')}\nLe mandamos el enlace al confirmar. Si no puede por video, la hacemos por teléfono.`
+        : `Hi ${c.name}, thank you for your interview. We'd like to invite you to a second interview by video (${c.video || 'Google Meet'}, 20 minutes). Pick a time:\n${slots.map((s, i) => `${i + 1}) ${fmtSlot(s)}`).join('\n')}\nWe'll send the link once you confirm. If video doesn't work for you, we can do it by phone.`; }
+    if (kind === 'decline') text = es ? `Hola ${c.name}, gracias por su interés en ${hotel}. Por ahora seguimos con otras personas para este puesto. Guardaremos su solicitud y le avisaremos si se abre otro puesto.`
+        : `Hi ${c.name}, thank you for your interest in ${hotel}. For now we are moving ahead with other people for this job. We'll keep your application and let you know if another job opens.`;
+    if (kind === 'offer') { approver = this.lead().id; const start = new Date(); start.setDate(start.getDate() + 7);
+      const sd = start.toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric' });
+      text = es ? `Estimado/a ${c.name}:\nNos da gusto ofrecerle el puesto de ${role} en ${hotel}, a partir del ${sd}, con un pago de $${j.pay} la hora. Turnos: ${j.shifts}.\nSu empleo con ${hotel} es a voluntad (at will): usted o el hotel pueden terminarlo en cualquier momento.\nEl primer día traiga documentos para el Formulario I-9. La capacitación es pagada.\nPor favor responda SÍ para aceptar.`
+        : `Dear ${c.name},\nWe are pleased to offer you the position of ${role} at ${hotel}, starting ${sd}, at $${j.pay} an hour. Shifts: ${j.shifts}.\nYour employment with ${hotel} is at will: you or the hotel may end it at any time.\nOn your first day, please bring documents for Form I-9. Training is paid.\nPlease reply YES to accept.`; }
+    const d = { id: id('d'), kind, cand_id: c.id, text, slots, approver, status: 'waiting', at: new Date().toISOString() };
+    this.db.drafts = this.db.drafts.filter(x => !(x.cand_id === c.id && x.status === 'waiting'));
+    this.db.drafts.unshift(d);
+    if (kind === 'offer' && approver !== this.hiringOwner().id) this.notify({ kind: 'offer', person_id: this.hiringOwner().id, to: approver, why: 'Offers need the GM', cand_id: c.id });
+    return d;
+  }
+  approveDraft(did, text) {
+    const d = this.db.drafts.find(x => x.id === did); if (!d) return;
+    if (text) d.text = text; d.status = 'sent'; d.sent_at = new Date().toISOString();
+    const c = this.cand(d.cand_id);
+    const next = { r1: 'r1-invited', r2: 'r2-invited', decline: 'not-now', offer: 'offer-sent' }[d.kind];
+    c.stage = next; c.history.push({ at: d.sent_at, what: { r1: 'Round 1 invite sent', r2: 'Round 2 video invite sent', decline: 'Thank-you note sent', offer: 'Offer sent' }[d.kind] });
+    c.slots = d.slots;
+    this.db.alerts.forEach(a => { if (a.kind === 'offer' && a.cand_id === c.id) a.ack = true; });
+    this.save();
+  }
+  pickSlot(cid, i) {
+    const c = this.cand(cid); const r = c.stage === 'r1-invited' ? 'r1' : 'r2';
+    c[r + '_at'] = c.slots[i]; c.stage = r + '-scheduled';
+    const rnd = () => Math.random().toString(36).slice(2, 8);
+    if (r === 'r2') c.link = { 'Zoom': `https://zoom.us/j/${Math.floor(1e9 + Math.random() * 9e9)}`, 'Microsoft Teams': `https://teams.microsoft.com/l/meetup-join/${rnd()}`, 'Phone': '' }[c.video] ?? `https://meet.google.com/omx-${rnd()}`;
+    c.history.push({ at: new Date().toISOString(), what: `${r === 'r1' ? 'Round 1' : 'Round 2'} time picked by the candidate` });
+    this.save();
+  }
+  // A person decides every pass, no and offer. Rosa only drafts the message that follows.
+  decide(cid, verdict, by) {
+    const c = this.cand(cid); const who = this.person(by)?.name || 'Manager';
+    if (verdict === 'pass1') { c.stage = 'r1-pass'; c.history.push({ at: new Date().toISOString(), what: `${who}: passed round 1` }); this.draftFor(c, 'r2'); }
+    if (verdict === 'offer') { c.stage = 'offer-draft'; c.history.push({ at: new Date().toISOString(), what: `${who}: make an offer` }); this.draftFor(c, 'offer'); }
+    if (verdict === 'no') { c.stage = 'decline-draft'; c.history.push({ at: new Date().toISOString(), what: `${who}: not now` }); this.draftFor(c, 'decline'); }
+    this.save();
+  }
+  // Accepted: the new hire becomes a person with the job's role, plus onboarding tasks in their own app.
+  hire(cid) {
+    const c = this.cand(cid); const j = this.job(c.job_id);
+    const p = this.upsertPerson({ name: c.name, lang: c.lang || 'en', roles: [j.role_id], lead: false });
+    const mk = (en, es, when, imp, steps) => ({ role_id: null, person_id: p.id, title_en: en, title_es: es, when, importance: imp, target_min: 15, owner_person_id: this.hiringOwner().id, published: true, steps });
+    const st = (type, en, es) => ({ id: id('s'), type, label_en: en, label_es: es });
+    [mk('Bring your I-9 documents (by day 3)', 'Traiga sus documentos para el I-9 (antes del día 3)', 'start', 'crit', [st('read', 'Show your documents to the manager. The list is on Form I-9.', 'Muestre sus documentos al gerente. La lista está en el Formulario I-9.')]),
+     mk('Set your language and “My needs”', 'Elija su idioma y “Mis necesidades”', 'start', 'high', [st('read', 'Captions, big text, flash alerts: turn on what helps you.', 'Subtítulos, letra grande, alertas con luz: active lo que le ayude.')]),
+     mk('Practice each task with your buddy', 'Practique cada tarea con su compañero', 'during', 'high', [st('tick', 'Buddy saw it done right', 'Su compañero lo vio bien hecho')])].forEach(t => this.upsertTask(t));
+    c.stage = 'hired'; c.person_id = p.id; c.history.push({ at: new Date().toISOString(), what: 'Accepted. Added to the team with onboarding tasks' });
+    this.save(); return p;
+  }
+  // What Rosa brings to the property lead, most urgent first.
+  rosaFlags() {
+    const out = []; const dis = new Set(this.db.dismissed.filter(x => x.day === this.today()).map(x => x.key));
+    const add = (f) => { if (!dis.has(f.key)) out.push(f); };
+    this.db.drafts.filter(d => d.status === 'waiting' && d.kind === 'offer').forEach(d => { const c = this.cand(d.cand_id);
+      add({ key: 'offer-' + d.id, icon: 'doc', title: `Approve the offer letter for ${c.name}?`, why: 'Offers always come to you. Rosa drafted it from the job ad: pay, start date, at-will and I-9.', yes: 'Read it', go: 'h/cand/' + c.id }); });
+    if (!this.db.people.some(p => p.roles.includes('r_hr'))) add({ key: 'no-hr', icon: 'users', title: 'Give the Hiring task to someone?', why: 'Right now every applicant comes to you. A hiring owner gets the ads, replies and interviews.', yes: 'Choose a person', go: 'm/people' });
+    const old = this.db.candidates.filter(c => c.stage === 'new' && Date.now() - new Date(c.at) > 2 * 864e5);
+    if (old.length) add({ key: 'slow', icon: 'clock', title: `${old.length} applicant${old.length > 1 ? 's have' : ' has'} waited over 2 days.`, why: 'Fast replies win hourly hires. Rosa has the replies drafted.', yes: 'Open hiring', go: 'h' });
+    this.db.roles.forEach(r => { const l = this.roleLoad(r.id);
+      if (l.minutes > 408) add({ key: 'load-' + r.id, icon: 'alert', title: `${r.name_en}: tasks fill ${Math.round(l.minutes / 4.8)}% of the shift.`, why: 'Over 85% leaves no room for the real work. Move something to Normal or another role.', yes: 'Open the role', go: 'm/role/' + r.id });
+      if (l.crit > 5) add({ key: 'crit-' + r.id, icon: 'flag', title: `${r.name_en} has ${l.crit} Critical tasks.`, why: 'Keep Critical for what truly can’t wait, or staff stop trusting the word.', yes: 'Open the role', go: 'm/role/' + r.id });
+      if (!r.dashboard && r.id !== 'r_hr' && !this.db.people.some(p => p.roles.includes(r.id))) add({ key: 'empty-' + r.id, icon: 'users', title: `No one holds ${r.name_en} yet.`, why: 'Its tasks reach nobody. Give the role to a person, or start hiring for it.', yes: 'Start hiring', go: 'h/job/new/' + r.id });
+    });
+    return out;
+  }
+  dismiss(key) { this.db.dismissed.push({ key, day: this.today() }); this.save(); }
+
   exportJSON() { return JSON.stringify(this.db); }
   importJSON(txt) {
     const d = JSON.parse(txt);
