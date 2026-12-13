@@ -13,8 +13,9 @@ const IMP_HELP = {
 };
 
 // Session: who is signed in, language, practice mode. Kept in this browser only.
-const sess = JSON.parse(sessionStorage.getItem('omex-sess') || '{}');
-const saveSess = () => sessionStorage.setItem('omex-sess', JSON.stringify(sess));
+let sess = {};
+try { sess = JSON.parse(sessionStorage.getItem('omex-sess') || '{}'); } catch { sess = {}; }
+const saveSess = () => { try { sessionStorage.setItem('omex-sess', JSON.stringify(sess)); } catch {} };
 const me = () => sess.pid && S.person(sess.pid);
 const isMgr = (p) => p && (p.lead || p.roles.some(r => S.role(r)?.dashboard));
 const L = () => sess.lang || me()?.lang || 'en';
