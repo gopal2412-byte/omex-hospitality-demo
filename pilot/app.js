@@ -387,5 +387,5 @@ document.addEventListener('submit', (e) => {
   if (f.id === 'hotelForm') { S.d.hotel.name = fd.get('name').trim() || S.d.hotel.name; S.save(); toast('Saved'); render(); }
 });
 
-if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol !== 'file:' && window.top === window) navigator.serviceWorker.register('sw.js').catch(() => {});
 render();
