@@ -44,7 +44,7 @@ export const Cloud = {
   // Pull what this person may see into the store. Returns true if anything changed.
   async pull(S) {
     const today = new Date().toLocaleDateString('en-CA', { timeZone: S.db.hotel?.tz || 'America/Chicago' });
-    const [prof, hotels, roles, pr, tasks, dir, people, runs, alerts, acc, hts, hist, rms, att, nen, nou, imok, jobs, cands, drafts, fit, ecl, dly, rpt, absn] = await Promise.all([
+    const [prof, hotels, roles, pr, tasks, dir, people, runs, alerts, acc, hts, hist, rms, att, nen, nou, imok, jobs, cands, drafts, fit, ecl, dly, rpt, absn, upk, fcs, sup, bit, prq] = await Promise.all([
       this.rpc('my_profile'),
       this.get('hotels?select=id,name,tz,hours,bar_open&limit=1'),
       this.get('roles?select=id,name_en,name_es,team,icon,shift,backup_person_id,dashboard,work_text_en,work_text_es&limit=200'),
@@ -69,6 +69,11 @@ export const Cloud = {
       this.get('extra_clean?select=id,room_no,reason,requested_at,done_at&done_at=is.null&order=requested_at.desc&limit=100'),
       this.get(`daily_roles?select=role_id,person_id&day=eq.${today}&limit=50`),
       this.get(`report_files?select=id,filename,mime,size_bytes,status,uploaded_at,source&day=eq.${bizDay(S.db.hotel?.tz)}&order=uploaded_at.desc&limit=50`),
+      this.get('upkeep_items?select=id,area,task,every_days,minutes,required,who,last_done,sort&active=eq.true&order=sort&limit=200'),
+      this.get(`upkeep_forecast?select=day,rooms_sold&day=gte.${bizDay(S.db.hotel?.tz)}&order=day&limit=30`),
+      this.get('suppliers?select=id,name,how,getting&order=name&limit=50'),
+      this.get('buy_items?select=id,name,per_label,per_basis,per_month,spec&order=name&limit=100'),
+      this.get('price_quotes?select=id,item_id,supplier_id,pack_qty,pack_price,getting,checked_at&order=checked_at.desc&limit=600'),
       this.get(`absences?select=kind,note&person_id=eq.${this.pid}&day=eq.${today}&limit=1`),
     ]);
     this.prof = prof;
