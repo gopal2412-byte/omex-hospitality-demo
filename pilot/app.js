@@ -384,7 +384,7 @@ function vPath() {
   const lg = L(); const rows = PATH[lg] || PATH.en; const tot = rows.reduce((a, r) => a + r[1], 0);
   return `<div class="wrap narrow in">${header({ back: '#s' })}<p class="eye">${T('Checkout room · target 25 min', 'Salida · meta 25 min')}</p><h1>${T('Your room path', 'Tu ruta del cuarto')}</h1>
   <button class="row" data-speak style="margin-top:8px">${I(speaking ? 'check' : 'light')}<div class="tx"><b>${speaking ? T('Stop', 'Parar') : T('Listen while you clean', 'Escucha mientras limpias')}</b><span>${T('About 2 minutes · or just read it once', 'Unos 2 minutos · o léelo una vez')}</span></div></button>
-  <div class="stack" style="margin-top:12px">${rows.map((r, i) => `<div class="row" style="cursor:default"><div style="font-weight:800;min-width:24px;color:var(--muted)">${i + 1}</div><div class="tx"><b>${esc(r[0])}${i === 3 ? ` <span class="chip" style="min-height:24px;padding:0 8px;font-size:11px">${T('New', 'Nuevo')}</span>` : ''}</b><span>${esc(r[2])}</span></div><b>${r[1]}</b></div>`).join('')}
+  <div class="stack" style="margin-top:12px">${rows.map((r, i) => `<div class="row" style="cursor:default"><div style="font-weight:800;min-width:24px;color:var(--muted)">${i + 1}</div><div class="tx"><b>${esc(r[0])}${i === 3 ? ` <span style="display:inline-block;vertical-align:middle;border:1px solid var(--line);border-radius:999px;padding:1px 8px;font-size:11px;font-weight:700;color:var(--muted)">${T('New', 'Nuevo')}</span>` : ''}</b><span>${esc(r[2])}</span></div><b>${r[1]}</b></div>`).join('')}
   <div class="row" style="cursor:default"><div class="tx"><b>${T('Total (minutes)', 'Total (minutos)')}</b><span>${T('A sample split of the 25 minute target. Not measured yet.', 'División de ejemplo de la meta de 25 minutos.')}</span></div><b>${tot}</b></div></div></div>`;
 }
 function speakPath() {
@@ -444,7 +444,7 @@ function vClip(id) {
   const vid = (c.url.match(/v=([\w-]{11})/) || [])[1];
   return `<div class="wrap narrow in" data-clipid="${c.id}" data-vid="${vid}" data-min="${c.minutes}">${header({ back: '#s' })}<p class="eye">${T('On the clock · paid time', 'En horario · tiempo pagado')}</p><h1>${esc(c.title)}</h1>
   <p class="sub">${Math.round(c.minutes * 10) / 10} min · ${esc(c.source || '')}</p>
-  <div id="ytwrap" style="aspect-ratio:16/9;background:var(--surface-2);border-radius:16px;overflow:hidden"><div id="ytp"></div></div>
+  <div id="ytwrap" style="aspect-ratio:16/9;background:var(--surface-2);border-radius:16px;overflow:hidden;position:relative"><div id="ytp"></div><div id="ytfail" hidden style="position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px;text-align:center"><b>${T('The video cannot play here', 'El video no se puede reproducir aquí')}</b><span style="color:var(--muted);font-size:14px">${T('Open it in YouTube, watch to the end, then come back.', 'Ábrelo en YouTube, míralo hasta el final y regresa.')}</span><a class="btn pri" href="${esc(c.url)}" target="_blank" rel="noopener">${I('eye')}${T('Open in YouTube', 'Abrir en YouTube')}</a></div></div>
   <p class="note" id="ytnote">${T('Watch to the end. The button turns on when the clip finishes.', 'Míralo hasta el final. El botón se activa cuando termina.')} <a href="${esc(c.url)}" target="_blank" rel="noopener" style="color:inherit">${T('Open in YouTube', 'Abrir en YouTube')}</a></p>
   <div class="foot"><button class="btn pri" id="ytdone" data-clipdone="${c.id}" disabled>${I('check')}${T('I watched it', 'Lo vi')}</button></div></div>`;
 }
@@ -452,11 +452,11 @@ function initClip() {
   const w = document.querySelector('[data-clipid]'); if (!w || w.dataset.init) return; w.dataset.init = 1;
   const btn = document.getElementById('ytdone'); const on = () => { btn.disabled = false; };
   const ms = (window.__clipFast ? 2 : Number(w.dataset.min) * 60) * 1000;
-  let api = false; const t0 = Date.now();
+  let api = false; const t0 = Date.now(); let shown = false;
   const mk = () => { try { new YT.Player('ytp', { videoId: w.dataset.vid, host: 'https://www.youtube-nocookie.com', width: '100%', height: '100%', playerVars: { rel: 0, playsinline: 1 }, events: { onReady: () => { api = true; }, onStateChange: (e) => { if (e.data === 0) on(); } } }); } catch {} };
   if (window.YT && YT.Player) mk(); else { window.onYouTubeIframeAPIReady = mk; const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api'; document.head.appendChild(s); }
   // If the player cannot load or report its end, the button turns on after the clip's own length has passed.
-  const iv = setInterval(() => { if (!document.body.contains(btn)) { clearInterval(iv); return; } if (!api && Date.now() - t0 > Math.max(8000, ms)) { on(); const n = document.getElementById('ytnote'); if (n && !n.dataset.f) { n.dataset.f = 1; n.insertAdjacentText('afterbegin', T('The player could not report the end, so the clip’s length has passed instead. ', 'El reproductor no avisó el final; pasó la duración del video. ')); } } }, 1000);
+  const iv = setInterval(() => { if (!document.body.contains(btn)) { clearInterval(iv); return; } if (!api && !shown && Date.now() - t0 > 6000) { shown = true; const f = document.getElementById('ytfail'); if (f) { f.hidden = false; f.style.display = 'flex'; } } if (!api && Date.now() - t0 > Math.max(8000, ms)) { on(); const n = document.getElementById('ytnote'); if (n && !n.dataset.f) { n.dataset.f = 1; n.insertAdjacentText('afterbegin', T('The player could not report the end, so the clip’s length has passed instead. ', 'El reproductor no avisó el final; pasó la duración del video. ')); } } }, 1000);
 }
 
 function vClips() {
