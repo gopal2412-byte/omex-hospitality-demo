@@ -212,7 +212,7 @@ export const Cloud = {
   async hotelId() { if (!this._hid) this._hid = (await this.get('hotels?select=id&limit=1'))[0].id; return this._hid; },
 };
 
-const heldStatus = (no) => { const h = (window.__S?.d.hold || []).filter(i => String(i.room_no) === String(no)); return h.length ? (h.some(i => i.hazard) ? 'ooo' : 'dirty') : null; };
+const heldStatus = (no) => { const h = (window.__S?.d.hold || []).filter(i => String(i.room_no) === String(no) && i.status !== 'repair_released'); return h.length ? (h.some(i => i.hazard) ? 'ooo' : 'dirty') : null; };
 const bizDay = (tz) => new Date(Date.now() - 7 * 3600e3).toLocaleDateString('en-CA', { timeZone: tz || 'America/Chicago' });
 const VAPID_PUBLIC = 'BGJ5KPGkKMqW57iiJ2t9JZmmO1BsFRz5Jo3kRBIYrUHIVO3ZmjiJM5Yxh2S_Rt8P8bzlByL48u5ul9nlkgj5sQ0';
 const b64 = (s) => { const p = '='.repeat((4 - s.length % 4) % 4); const r = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...r].map(ch => ch.charCodeAt(0))); };
