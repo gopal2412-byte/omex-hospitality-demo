@@ -44,7 +44,7 @@ export const Cloud = {
   // Pull what this person may see into the store. Returns true if anything changed.
   async pull(S) {
     const today = new Date().toLocaleDateString('en-CA', { timeZone: S.db.hotel?.tz || 'America/Chicago' });
-    const [prof, hotels, roles, pr, tasks, dir, people, runs, alerts, acc, hts, hist, rms, att, nen, nou, imok, jobs, cands, drafts, fit, ecl, dly, rpt, upk, fcs, sup, bit, prq, absn, pxa, iss, dsk, tcl, cvw, rhs] = await Promise.all([
+    const [prof, hotels, roles, pr, tasks, dir, people, runs, alerts, acc, hts, hist, rms, att, nen, nou, imok, jobs, cands, drafts, fit, ecl, dly, rpt, upk, fcs, sup, bit, prq, absn, pxa, iss, dsk, tcl, cvw, rhs, hld, lnc, lgd] = await Promise.all([
       this.rpc('my_profile'),
       this.get('hotels?select=id,name,tz,hours,bar_open,clips_per_shift&limit=1'),
       this.get('roles?select=id,name_en,name_es,team,icon,shift,backup_person_id,dashboard,work_text_en,work_text_es&limit=200'),
@@ -76,18 +76,21 @@ export const Cloud = {
       this.get('price_quotes?select=id,item_id,supplier_id,pack_qty,pack_price,getting,checked_at&order=checked_at.desc&limit=600'),
       this.get(`absences?select=kind,note&person_id=eq.${this.pid}&day=eq.${today}&limit=1`),
       this.get('person_extra_access?select=person_id,area,level&limit=500'),
-      this.get('room_issues?select=id,room_no,group_kind,problem,hazard,moved_to,verify_by,photo_path,status,outcome,reported_by,cleaned_by,created_at&order=created_at.desc&limit=200'),
+      this.get('room_issues?select=id,room_no,group_kind,problem,hazard,moved_to,verify_by,photo_path,status,outcome,reported_by,cleaned_by,created_at,fixed_at,fix_photo,released_at&order=created_at.desc&limit=200'),
       this.get('room_issues_desk?select=id,room_no,problem,hazard,moved_to,created_at,state&order=created_at.desc&limit=100'),
       this.get('training_clips?select=id,role_group,lang,title,source,minutes,url,start_here,enabled,sort&order=sort&limit=100'),
       this.get(`clip_views?select=person_id,clip_id,shift_day&shift_day=gte.${new Date(Date.now() - 14 * 864e5).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' })}&limit=600`),
       this.get('room_history?select=id,room_no,kind,person_id,note,photo_path,at&order=at.desc&limit=800'),
+      this.rpc('rooms_on_hold').catch(() => []),
+      this.get('linen_checks?select=week_start,person_id,counts,note,at&order=week_start.desc&limit=8').catch(() => []),
+      this.get('laundry_log?select=id,kind,day,person_id,qty,note,at&order=at.desc&limit=30').catch(() => []),
     ]);
     this.prof = prof;
     const full = new Map(people.map(p => [p.id, p]));
     const byPerson = {}; pr.forEach(x => (byPerson[x.person_id] ||= []).push(x.role_id));
     const next = {
       hotel: { ...(S.db.hotel || {}), name: hotels[0]?.name || 'Hotel', tz: hotels[0]?.tz || 'America/Chicago', hours: hotels[0]?.hours, bar_open: !!hotels[0]?.bar_open, clips_per_shift: hotels[0]?.clips_per_shift ?? 1 },
-      reports: rpt, issues: iss, rhist: rhs, deskIssues: dsk, clips: tcl, views: cvw, upkeep: upk, forecast: fcs, suppliers: sup, buys: bit, quotes: prq,
+      reports: rpt, issues: iss, rhist: rhs, hold: hld || [], linen: lnc || [], laundry: lgd || [], deskIssues: dsk, clips: tcl, views: cvw, upkeep: upk, forecast: fcs, suppliers: sup, buys: bit, quotes: prq,
       roles: roles.map(r => ({ ...r, backup_person_id: r.backup_person_id || '' })),
       people: dir.map(d => ({ id: d.id, name: d.name, lang: full.get(d.id)?.lang || d.lang, lead: d.is_lead, owner: !!full.get(d.id)?.is_owner, roles: byPerson[d.id] || [], pin: '', })),
       me: { owner: !!prof.owner, access: { ...(prof.access || {}), ...Object.fromEntries(pxa.filter(x => x.person_id === this.pid).map(x => [x.area, x.level])) }, hiring_tasks: prof.hiring_tasks || [] },
@@ -103,10 +106,14 @@ export const Cloud = {
     next.jobs = jobs.map(j => ({ ...j.data, id: j.id })); next.candidates = cands.map(x => ({ ...x.data, id: x.id })); next.drafts = drafts.map(x => ({ ...x.data, id: x.id, status: x.status }));
     this._hs = new Map([...next.jobs, ...next.candidates, ...next.drafts].map(o => [o.id, JSON.stringify(o)]));
     next.attendance = Object.fromEntries(att.map(a => [a.person_id, a.status]));
+    if (!rms.length && !this._seeded && S.db.rooms?.length) {
+      this._seeded = true;
+      try { await this.rpc('seed_rooms', { p_rooms: S.db.rooms.map(r => ({ no: r.no, floor: r.floor, kind: r.kind })) }); return await this.pull(S); } catch (e) { /* keep the defaults */ }
+    }
     if (rms.length) {
       next.rooms = rms.map(r => ({ no: r.no, floor: r.floor, kind: r.kind, status: r.status }));
       const by = {}, ready = {}; rms.forEach(r => { if (r.assigned_to) { by[r.no] = r.assigned_to; ready[r.no] = r.ready_min; } });
-      next.plan = { day: usDate(today), by, ready };
+      if (Object.keys(by).length) next.plan = { day: usDate(today), by, ready };
     }
     const sig = JSON.stringify(next);
     if (sig === this.last) return false;
@@ -134,7 +141,7 @@ export const Cloud = {
     else if (kind === 'pause') await this.req('/rest/v1/people?id=eq.' + row.pid, { method: 'PATCH', body: JSON.stringify({ active: row.active }) });
     else if (kind === 'rooms') {
       const day = isoDate(S.today()), plan = S.db.plan || { by: {}, ready: {} };
-      await this.up('room_status', S.db.rooms.map(r => ({ hotel_id: hid, day, no: r.no, floor: r.floor, kind: r.kind, status: r.status || (r.kind === 'ooo' ? 'ooo' : r.kind === 'vc' ? 'ready' : 'dirty'), assigned_to: plan.by?.[r.no] || null, ready_min: plan.ready?.[r.no] ?? null })), 'hotel_id,day,no');
+      await this.up('room_status', S.db.rooms.map(r => ({ hotel_id: hid, day, no: r.no, floor: r.floor, kind: r.kind, status: heldStatus(r.no) || r.status || (r.kind === 'ooo' ? 'ooo' : r.kind === 'vc' ? 'ready' : 'dirty'), assigned_to: plan.by?.[r.no] || null, ready_min: plan.ready?.[r.no] ?? null })), 'hotel_id,day,no');
     }
     else if (kind === 'roomstatus') await this.req(`/rest/v1/room_status?hotel_id=eq.${hid}&day=eq.${isoDate(S.today())}&no=eq.${row.no}`, { method: 'PATCH', body: JSON.stringify({ status: row.status }) });
     else if (kind === 'attend') await this.up('attendance', [{ hotel_id: hid, day: isoDate(S.today()), person_id: row.pid, status: row.status }], 'day,person_id');
@@ -193,6 +200,7 @@ export const Cloud = {
   async hotelId() { if (!this._hid) this._hid = (await this.get('hotels?select=id&limit=1'))[0].id; return this._hid; },
 };
 
+const heldStatus = (no) => { const h = (window.__S?.d.hold || []).filter(i => String(i.room_no) === String(no)); return h.length ? (h.some(i => i.hazard) ? 'ooo' : 'dirty') : null; };
 const bizDay = (tz) => new Date(Date.now() - 7 * 3600e3).toLocaleDateString('en-CA', { timeZone: tz || 'America/Chicago' });
 const VAPID_PUBLIC = 'BGJ5KPGkKMqW57iiJ2t9JZmmO1BsFRz5Jo3kRBIYrUHIVO3ZmjiJM5Yxh2S_Rt8P8bzlByL48u5ul9nlkgj5sQ0';
 const b64 = (s) => { const p = '='.repeat((4 - s.length % 4) % 4); const r = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...r].map(ch => ch.charCodeAt(0))); };
