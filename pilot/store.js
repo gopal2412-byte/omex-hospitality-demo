@@ -268,8 +268,9 @@ export class LocalStore {
     return best && best.sc >= 2 ? best : null;
   }
   // Rooms: assign by floor and workload credits; predicted ready time per room.
+  isHk(p) { return p.roles.some(r => r === 'r_hk' || this.role(r)?.team === 'Housekeeping'); }
   assignRooms(startHour = 9) {
-    const hks = this.db.people.filter(p => p.roles.includes('r_hk'));
+    const hks = this.db.people.filter(p => this.isHk(p));
     const plan = { day: this.today(), by: {}, ready: {} };
     if (!hks.length) { this.db.plan = plan; this.save(); return plan; }
     const load = Object.fromEntries(hks.map(h => [h.id, 0])); const floorOf = {};
@@ -280,7 +281,7 @@ export class LocalStore {
     const target = work.reduce((s, r) => s + ROOM_KIND[r.kind].credit, 0) / hks.length;
     work.forEach(r => { let who = floorOf[r.floor]; if (load[who] + ROOM_KIND[r.kind].credit > target + .5) who = Object.keys(load).sort((a, b) => load[a] - load[b])[0];
       plan.by[r.no] = who; load[who] += ROOM_KIND[r.kind].credit; });
-    this.db.plan = plan; this.readyTimes(startHour); this.audit('rooms assigned', `${work.length} rooms`); this.save(); return plan;
+    this.db.plan = plan; this.db.rooms.forEach(r => { r.status = r.kind === 'ooo' ? 'ooo' : r.kind === 'vc' ? 'ready' : 'dirty'; }); this.readyTimes(startHour); this.audit('rooms assigned', `${work.length} rooms`); this.save(); this.hook?.('rooms'); return plan;
   }
   readyTimes(startHour = 9) {
     const plan = this.db.plan; plan.ready = {}; const clock = {};
@@ -288,7 +289,9 @@ export class LocalStore {
     const order = Object.keys(plan.by).map(no => this.db.rooms.find(r => r.no === no)).sort((a, b) => (a.kind === 'co' ? 0 : 1) - (b.kind === 'co' ? 0 : 1) || a.no.localeCompare(b.no));
     order.forEach(r => { const who = plan.by[r.no]; clock[who] = (clock[who] || startHour * 60) + ROOM_KIND[r.kind].min; plan.ready[r.no] = clock[who]; });
   }
-  moveRoom(no, pid) { this.db.plan.by[no] = pid; this.readyTimes(); this.audit('room moved', `${no} to ${this.person(pid)?.name}`); this.save(); }
+  moveRoom(no, pid) { this.db.plan.by[no] = pid; this.readyTimes(); this.audit('room moved', `${no} to ${this.person(pid)?.name}`); this.save(); this.hook?.('rooms'); }
+  setRoomStatus(no, status) { const r = this.db.rooms.find(x => x.no === no); if (r) { r.status = status; this.save(); this.hook?.('roomstatus', { no, status }); } }
+  setAttendance(pid, status) { (this.db.attendance ||= {})[pid] = status; this.hook?.('attend', { pid, status }); }
   roomsFor(pid) { const p = this.db.plan || {}; return Object.keys(p.by || {}).filter(no => p.by[no] === pid).map(no => ({ ...this.db.rooms.find(r => r.no === no), ready: p.ready[no] })).sort((a, b) => a.ready - b.ready); }
 
   // ---------- hiring ----------

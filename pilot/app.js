@@ -19,7 +19,16 @@ try { sess = JSON.parse(sessionStorage.getItem('omex-sess') || '{}'); } catch { 
 const saveSess = () => { try { sessionStorage.setItem('omex-sess', JSON.stringify(sess)); } catch {} };
 const me = () => sess.pid && S.person(sess.pid);
 const inCloud = () => !!S.cloud;
-const isMgr = (p) => p && (inCloud() ? (p.owner || (p.areas || []).length > 0 || p.lead) : (p.lead || p.roles.some(r => S.role(r)?.dashboard)));
+const AREAS = [
+  ['Run the hotel', [['today', 'Today', 'Tasks, roles, rooms and alerts for the day'], ['briefs', 'Rosa briefs', 'Monday GM brief and the monthly summary'], ['decisions', 'Decisions', 'Only the Yes questions in their own areas'], ['safety', 'Safety', 'Exit plan, drills, lone-worker alerts, incidents']]],
+  ['Money and sales', [['rates', 'Rates and demand', 'Nightly rate plan and the events behind it'], ['marketing', 'Marketing', 'Rosa’s marketing plan, leads and offers'], ['post_studio', 'Post Studio', 'Event posts. Posting still needs your Yes'], ['leads', 'Group leads', 'Groups coming to San Antonio and Rosa’s drafts'], ['social', 'Social results', 'Views, likes and DMs for each post'], ['contracts', 'Sales contracts', 'Group, corporate and event contracts']]],
+  ['People', [['hiring', 'Hiring and roles', 'Opens into six hiring tasks, below'], ['pay', 'Pay plan', 'Staff pay and incentive plan'], ['people', 'Staff accounts and PINs', 'Add or pause staff, reset a PIN'], ['files', 'Employee files', 'Private to you unless you switch it on']]],
+  ['Guest experience', [['guest', 'Guest experience', 'Lobby TV, guest tablet and the hotel map']]],
+];
+const HTASKS = [['post_ads', 'Post the free job ads', 'Indeed, Facebook Page, Instagram and the job groups'], ['read_apps', 'Read applications', 'See each applicant and Rosa’s must-have check'], ['book', 'Book interviews', 'Offer times and send the confirmation'], ['score', 'Interview and score', 'Enter the scores and notes in the app'], ['offer', 'Send an offer', 'The offer waits for your Yes before it goes out']];
+const lvlOf = (a) => !inCloud() ? 'do' : (S.d.me?.owner ? 'do' : S.d.me?.access?.[a]);
+const canSee = (a) => ['see', 'do'].includes(lvlOf(a));
+const isMgr = (p) => p && (inCloud() ? (p.id === Cloud.pid ? !!(S.d.me?.owner || Object.keys(S.d.me?.access || {}).length) : (p.owner || p.lead)) : (p.lead || p.roles.some(r => S.role(r)?.dashboard)));
 const L = () => sess.lang || me()?.lang || 'en';
 const tt = (o, k) => (L() === 'es' && o[k + '_es']) ? o[k + '_es'] : o[k + '_en'];
 const T = (en, es) => L() === 'es' ? es : en;
@@ -77,14 +86,59 @@ function vHome() {
   </div><div>
    <h2>Set up the team</h2>
    <div class="stack">
-    <a class="row" href="#m/roles">${I('list')}<div class="tx"><b>Roles and tasks</b><span>Add any role, its tasks and how important each one is</span></div>${I('chev')}</a>
-    <a class="row" href="#h">${I('users')}<div class="tx"><b>Hiring</b><span>Owner: ${esc(S.hiringOwner().name)} · ${S.d.candidates.filter(c => !['hired', 'not-now'].includes(c.stage)).length} active</span></div>${I('chev')}</a>
+    ${inCloud() && S.d.me?.owner ? `<a class="row" href="#m/access">${I('lock')}<div class="tx"><b>Access</b><span>Choose what each manager sees and does</span></div>${I('chev')}</a>` : ''}
+    ${canSee('today') ? `<a class="row" href="#m/roles">${I('list')}<div class="tx"><b>Roles and tasks</b><span>Add any role, its tasks and how important each one is</span></div>${I('chev')}</a>` : ''}
+    ${canSee('hiring') ? `<a class="row" href="#h">${I('users')}<div class="tx"><b>Hiring</b><span>Owner: ${esc(S.hiringOwner().name)} · ${S.d.candidates.filter(c => !['hired', 'not-now'].includes(c.stage)).length} active</span></div>${I('chev')}</a>` : ''}
+    <a class="row" href="#m/team">${I('users')}<div class="tx"><b>Team today</b><span>Who is in, who is out, and whether you need extra people</span></div>${I('chev')}</a>
+    <a class="row" href="#m/board">${I('bed')}<div class="tx"><b>Room board</b><span>Every room live: clean, dirty, out of order</span></div>${I('chev')}</a>
     <a class="row" href="#m/rooms">${I('bed')}<div class="tx"><b>Rooms today</b><span>Rosa splits rooms by floor and workload, with ready times</span></div>${I('chev')}</a>
     <a class="row" href="#m/people">${I('users')}<div class="tx"><b>People</b><span>Give anyone any role, set the property lead</span></div>${I('chev')}</a>
     <a class="row" href="#m/practice">${I('eye')}<div class="tx"><b>See it as staff will</b><span>Practice mode, orange screen, nothing saved</span></div>${I('chev')}</a>
     <a class="row" href="#m/settings">${I('doc')}<div class="tx"><b>Settings and data</b><span>Hotel name, copy setup to another device</span></div>${I('chev')}</a>
    </div>
   </div></div></div>`;
+}
+
+function vAccess() {
+  if (!S.d.me?.owner) return `<div class="wrap narrow in">${header({ back: '#m' })}<h1>Access</h1><div class="card" style="margin-top:16px">Only the owner sets who sees what.</div></div>`;
+  const people = S.d.people.filter(p => !p.owner && p.id !== Cloud.pid);
+  const seg = (pid, a, cur) => ['off', 'see', 'do'].map(l => `<button type="button" class="chip" aria-pressed="${(cur || 'off') === l}" data-acc="${pid}|${a}|${l}">${l === 'off' ? 'Off' : l === 'see' ? 'See' : 'Do'}</button>`).join('');
+  const card = (p) => { const ac = S.d.access?.[p.id] || {}; const on = Object.keys(ac).filter(k => !['people', 'files'].includes(k)).length; const ht = S.d.htasks?.[p.id] || [];
+    return `<div class="card" style="margin-top:16px"><div class="row" style="padding:0;border:0;background:none">${I('brief')}<div class="tx"><b>${esc(p.name)}</b><span>${p.roles.map(r => esc(S.role(r)?.name_en || '')).join(', ') || 'No role yet'} · ${on} of 13 areas on</span></div></div>
+    <div class="rosa" style="margin-top:16px"><div class="who">${I('spark')}Rosa suggests</div><p>Give ${esc(p.name)} 10 of 13 areas and keep Rates, Sales contracts and Pay plan with you?</p><p class="why">Covers running the day, guests, safety and hiring. Offers and posts still wait for your Yes. Employee files and staff accounts stay private to you.</p><div class="foot" style="margin-top:12px"><button class="btn pri" data-gm="${p.id}">Yes, use this</button></div></div>
+    ${AREAS.map(([g, items]) => `<h2>${g}</h2><div class="stack">${items.map(([k, n, h]) => `<div class="card"><b>${n}</b><span style="display:block;color:var(--muted);font-size:13px;margin:4px 0 12px">${h}${['rates', 'contracts', 'pay', 'files'].includes(k) ? ' · stays with you by default' : ''}</span><div class="chips">${seg(p.id, k, ac[k])}</div></div>`).join('')}</div>${g === 'People' ? `<h2>Hiring tasks</h2><div class="stack">${HTASKS.map(([k, n, h]) => `<div class="card"><b>${n}</b><span style="display:block;color:var(--muted);font-size:13px;margin:4px 0 12px">${h}</span><div class="chips"><button type="button" class="chip" aria-pressed="${ht.includes(k)}" data-ht="${p.id}|${k}">${ht.includes(k) ? 'On' : 'Off'}</button></div></div>`).join('')}<div class="card"><b>Set the pay</b><span style="display:block;color:var(--muted);font-size:13px">Only you. This can’t be given away.</span></div></div>` : ''}`).join('')}
+    <div class="lock" style="margin-top:16px">${I('lock')}<div><b>Safety rules always on</b><span>Safety, lone-worker and incident alerts always reach every manager on duty.</span></div></div>
+    <div class="foot"><button class="btn" data-pause="${p.id}">Pause access</button></div></div>`; };
+  return `<div class="wrap in">${header({ back: '#m' })}<p class="eye">${esc(S.d.hotel.name)} · ${nowSA()}</p><h1>Who sees what</h1>
+  <p class="sub">You choose the areas and tasks each person gets. Everyone else sees only what you switch on. Every change is dated and kept.</p>
+  <div class="foot" style="margin:0 0 8px"><a class="btn" href="#m/access/history">${I('doc')}Access history</a></div>
+  ${people.map(card).join('') || '<div class="card">Add a person first, then set their access here.</div>'}</div>`;
+}
+const RS = { dirty: { en: 'Dirty', es: 'Sucio' }, cleaning: { en: 'Cleaning', es: 'Limpiando' }, ready: { en: 'Clean · ready', es: 'Limpio' }, ooo: { en: 'Out of order', es: 'Fuera de servicio' } };
+const NEXT_RS = { dirty: 'cleaning', cleaning: 'ready', ready: 'dirty', ooo: 'dirty' };
+function vBoard(back) {
+  const rooms = S.d.rooms; const st = (r) => r.status || (r.kind === 'ooo' ? 'ooo' : r.kind === 'vc' ? 'ready' : 'dirty');
+  const n = (k) => rooms.filter(r => st(r) === k).length; const floors = [...new Set(rooms.map(r => r.floor))].sort();
+  return `<div class="wrap in">${header({ back, staff: false })}<p class="eye">${S.today()} · ${T('Live', 'En vivo')}</p><h1>${T('Before you open', 'Antes de abrir')}</h1>
+  <p class="sub">${T('One board for front desk, housekeeping, maintenance and management. Tap a room to change it.', 'Un tablero para recepción, limpieza, mantenimiento y gerencia. Toque un cuarto para cambiarlo.')}</p>
+  <div class="stats"><div><b>${n('ready')}</b><span>${T('Clean · ready', 'Limpio')}</span></div><div><b>${n('dirty') + n('cleaning')}</b><span>${T('Dirty', 'Sucio')}</span></div><div><b>${n('ooo')}</b><span>${T('Out of order', 'Fuera')}</span></div></div>
+  ${floors.map(f => `<h2>${T('Floor', 'Piso')} ${f}</h2><div class="chips">${rooms.filter(r => r.floor === f).map(r => `<button class="chip" style="flex-direction:column;gap:0;min-width:84px;padding:8px 12px;${st(r) === 'ooo' ? 'border-style:dashed;color:var(--muted)' : ''}" aria-pressed="${st(r) === 'ready'}" data-rs="${r.no}"><b>${r.no}</b><span style="font-size:12px;font-weight:500">${esc(RS[st(r)][L()])}</span></button>`).join('')}</div>`).join('')}
+  <p class="note">${T('Tap cycles Dirty, Cleaning, Clean. Hold the Out of order button below for a broken room.', 'Un toque cambia Sucio, Limpiando, Limpio.')}</p>
+  <div class="foot"><button class="btn" data-ooo-mode>${I('wrench')}${T('Mark a room out of order', 'Marcar cuarto fuera de servicio')}</button></div></div>`;
+}
+function vTeam() {
+  const att = S.d.attendance || {}; const groups = {};
+  S.d.people.filter(p => !p.owner).forEach(p => { const team = S.role(p.roles[0])?.team || 'Management'; (groups[team] ||= []).push(p); });
+  return `<div class="wrap in">${header({ back: '#m' })}<p class="eye">${S.today()}</p><h1>Team today</h1><p class="sub">Staff are marked In when they sign in. Mark someone Out if they called off.</p>
+  ${Object.entries(groups).map(([team, ps]) => { const inn = ps.filter(p => att[p.id] === 'in').length; const out = ps.filter(p => att[p.id] === 'out').length;
+    return `<h2>${esc(team)}<span class="n">${inn} of ${ps.length} in${out ? ` · ${out} out` : ''}</span></h2>
+    ${out ? `<div class="rosa" style="margin-bottom:12px"><div class="who">${I('spark')}Rosa suggests</div><p>${esc(team)} is ${out} short today.</p><p class="why">Ask off-duty staff under 40 hours first, then look at hiring if it keeps happening.</p><div class="foot" style="margin-top:12px"><a class="btn pri" href="#h">${I('users')}Open hiring</a></div></div>` : ''}
+    <div class="stack">${ps.map(p => `<div class="row">${I('users')}<div class="tx"><b>${esc(p.name)}</b><span>${att[p.id] === 'in' ? 'In' : att[p.id] === 'out' ? 'Out' : 'Not in yet'}</span></div><button class="chip" data-att="${p.id}|${att[p.id] === 'out' ? 'in' : 'out'}">${att[p.id] === 'out' ? 'Mark in' : 'Mark out'}</button></div>`).join('')}</div>`; }).join('')}</div>`;
+}
+const accText = (t) => { const names = Object.fromEntries([...AREAS.flatMap(g => g[1]), ...HTASKS].map(x => [x[0], x[1]])); const m = t.match(/^Turned off (.+)$/); if (m) return `${names[m[1]] || m[1]} turned off`; const k = t.match(/^(\w+): (see|do)$/); if (k) return `${names[k[1]] || k[1]} set to ${k[2] === 'do' ? 'Do' : 'See'}`; const h = t.match(/^Hiring task on: (.+)$/); return h ? `${names[h[1]] || h[1]} turned on` : t; };
+function vAccessHistory() {
+  return `<div class="wrap narrow in">${header({ back: '#m/access' })}<h1>Access history</h1><p class="sub">Every change is dated and kept: who, what and when.</p>
+  <div class="stack">${(S.d.history || []).map(h => `<div class="card"><b>${esc(S.person(h.who)?.name || 'Someone')}: ${esc(accText(h.text))}</b><span style="display:block;color:var(--muted);font-size:13px">${new Date(h.at).toLocaleString('en-US', { timeZone: S.d.hotel.tz, month: '2-digit', day: '2-digit', year: 'numeric', hour: 'numeric', minute: '2-digit' })} · by ${esc(S.person(h.by)?.name || 'Rosa')}</span></div>`).join('') || '<div class="card" style="color:var(--muted)">No changes yet.</div>'}</div></div>`;
 }
 
 function alertCard(a) {
@@ -250,8 +304,9 @@ function vStaffHome() {
   <h1>${T('Hi', 'Hola')}, ${esc(p.name)}.</h1>
   ${next ? `<button class="btn pri big" data-start="${next.id}">${I('chev')}${T('Start', 'Empezar')}: ${esc(tt(next, 'title'))}</button>` : `<div class="rosa"><div class="who">${I('check')}${T('All done', 'Todo listo')}</div><p>${T('Every task is done. Thank you.', 'Todas las tareas están listas. Gracias.')}</p></div>`}
   <a class="row" href="#s/ask" style="margin-top:16px">${I('spark')}<div class="tx"><b>${T('Ask Rosa how', 'Pregunte a Rosa cómo')}</b><span>${T('Answers from this hotel’s procedures', 'Respuestas de los procedimientos del hotel')}</span></div>${I('chev')}</a>
-  ${(() => { const rs = S.roomsFor(p.id); if (!p.roles.includes('r_hk') || !rs.length || S.d.plan.day !== S.today()) return '';
-    return `<h2>${I('bed')}${T('My rooms today', 'Mis cuartos hoy')}<span class="n">${rs.length}</span></h2><div class="card" style="padding:8px 20px">${rs.map(r => `<div class="line" style="padding:12px 0"><div class="tx"><b>${r.no}</b><span>${esc(ROOM_KIND[r.kind][L()])}</span></div><span style="color:var(--muted);font-size:15px">${T('about', 'aprox.')} ${hhmm(r.ready)}</span></div>`).join('')}</div>`; })()}
+  ${(() => { const rs = S.roomsFor(p.id); if (!S.isHk(p) || !rs.length || S.d.plan.day !== S.today()) return '';
+    return `<h2>${I('bed')}${T('My rooms today', 'Mis cuartos hoy')}<span class="n">${rs.length}</span></h2><div class="card" style="padding:8px 20px">${rs.map(r => `<div class="line" style="padding:12px 0"><div class="tx"><b>${r.no}</b><span>${esc(ROOM_KIND[r.kind][L()])}</span></div><button class="chip" data-rs="${r.no}" style="min-height:44px">${esc(RS[r.status || 'dirty'][L()])}</button><span style="color:var(--muted);font-size:15px;margin-left:12px">${hhmm(r.ready)}</span></div>`).join('')}</div>`; })()}
+  <a class="row" href="#s/rooms" style="margin-top:16px">${I('bed')}<div class="tx"><b>${T('Room board', 'Tablero de cuartos')}</b><span>${T('Every room, live from housekeeping and maintenance', 'Todos los cuartos, en vivo')}</span></div>${I('chev')}</a>
   ${p.roles.includes('r_hr') && !sess.practice ? `<a class="row" href="#h" style="margin-top:16px">${I('users')}<div class="tx"><b>${T('Hiring', 'Contratación')}</b><span>${S.d.drafts.filter(d => d.status === 'waiting' && d.approver === p.id).length} ${T('to approve', 'por aprobar')} · ${S.d.candidates.filter(c => !['hired', 'not-now'].includes(c.stage)).length} ${T('active', 'activos')}</span></div>${I('chev')}</a>` : ''}
   ${['crit', 'high', 'norm'].map(k => { const g = tasks.filter(t => t.importance === k); if (!g.length) return '';
     return `<h2>${lvl(k)}</h2><div class="stack">${g.map(t => { const run = sess.practice ? (sess.pdone?.includes(t.id) ? { status: 'done' } : null) : S.runFor(t.id, p.id);
@@ -308,7 +363,7 @@ const STAGE = {
   'r1-pass': ['Round 2 invite to send', 'send'], 'r2-invited': ['Round 2: waiting for their pick', 'send'], 'r2-scheduled': ['Round 2 video booked', 'eye'],
   'offer-draft': ['Offer waiting for the GM', 'doc'], 'offer-sent': ['Offer sent', 'doc'], 'hired': ['Hired', 'check'], 'decline-draft': ['Thank-you note to send', 'send'], 'not-now': ['Not now', 'circle'],
 };
-const canHire = (p) => p && (inCloud() ? (p.owner || (p.areas || []).includes('hiring')) : (isMgr(p) || p.roles.includes('r_hr')));
+const canHire = (p) => p && (inCloud() ? canSee('hiring') : (isMgr(p) || p.roles.includes('r_hr')));
 const backFor = () => isMgr(me()) ? '#m' : '#s';
 const fmtSlot = (iso) => new Date(iso).toLocaleString('en-US', { weekday: 'short', month: '2-digit', day: '2-digit', year: 'numeric', hour: 'numeric', minute: '2-digit' }).replace(',', '');
 const HRULES = `<div class="chips" style="margin-top:16px">${[['lock', 'Rosa never scores, ranks or rejects'], ['send', 'Every message approved before it goes'], ['camera', 'No recording without written consent']].map(r => `<span class="tag">${I(r[0])}${r[1]}</span>`).join('')}</div>`;
@@ -411,7 +466,7 @@ function vFlags() {
 // ---------- rooms ----------
 const hhmm = (m) => { const h = Math.floor(m / 60), mm = m % 60; return `${((h + 11) % 12) + 1}:${String(mm).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
 function vRooms() {
-  const plan = S.d.plan || {}; const hks = S.d.people.filter(p => p.roles.includes('r_hk'));
+  const plan = S.d.plan || {}; const hks = S.d.people.filter(p => S.isHk(p));
   const assigned = plan.day === S.today() && Object.keys(plan.by || {}).length;
   const work = S.d.rooms.filter(r => ROOM_KIND[r.kind].credit > 0);
   return `<div class="wrap in">${header({ back: '#m' })}<p class="eye">Housekeeping · ${S.today()}</p><h1>Rooms today</h1>
@@ -449,13 +504,14 @@ function render() {
     html = parts[1] === 'job' ? (parts[2] === 'new' ? vJobNew(parts[3]) : vJob(parts[2])) : parts[1] === 'cand' ? vCand(parts[2]) : parts[1] === 'add' ? vAdd() : vHire();
   }
   else if (parts[0] === 's' || !isMgr(p) || sess.practice) {
-    if (parts[1] === 'task') html = vStep(parts[2], parts[3]);
+    if (parts[1] === 'rooms') html = vBoard('#s');
+    else if (parts[1] === 'task') html = vStep(parts[2], parts[3]);
     else if (parts[1] === 'ask') html = vAsk();
     else if (parts[1] === 'done') html = vDone(parts[2]);
     else html = vStaffHome();
   } else {
     const v = parts[1];
-    html = v === 'roles' ? vRoles() : v === 'role' ? vRole(parts[2]) : v === 'task' ? vTask(parts[2], parts[3]) : v === 'people' ? vPeople() : v === 'person' ? vPerson(parts[2]) : v === 'alerts' ? vAlerts() : v === 'settings' ? vSettings() : v === 'practice' ? vPractice() : v === 'rooms' ? vRooms() : vHome();
+    html = v === 'board' ? vBoard('#m') : v === 'team' ? vTeam() : v === 'access' ? (parts[2] === 'history' ? vAccessHistory() : vAccess()) : v === 'roles' ? vRoles() : v === 'role' ? vRole(parts[2]) : v === 'task' ? vTask(parts[2], parts[3]) : v === 'people' ? vPeople() : v === 'person' ? vPerson(parts[2]) : v === 'alerts' ? vAlerts() : v === 'settings' ? vSettings() : v === 'practice' ? vPractice() : v === 'rooms' ? vRooms() : vHome();
   }
   $app.innerHTML = html;
   if (!h.startsWith('s/task')) window.scrollTo(0, 0);
@@ -467,6 +523,13 @@ document.addEventListener('click', async (e) => {
   const b = e.target.closest('button, a'); if (!b) return;
   const d = b.dataset;
   if (d.signin) { sess.pid = d.signin; sess.lang = null; sess.practice = false; saveSess(); go(isMgr(me()) ? 'm' : 's'); render(); return; }
+  if (d.rs) { const r = S.d.rooms.find(x => x.no === d.rs); const cur = r.status || (r.kind === 'ooo' ? 'ooo' : r.kind === 'vc' ? 'ready' : 'dirty'); S.setRoomStatus(d.rs, window.__ooo ? (cur === 'ooo' ? 'dirty' : 'ooo') : NEXT_RS[cur]); render(); return; }
+  if ('oooMode' in d) { window.__ooo = !window.__ooo; b.setAttribute('aria-pressed', window.__ooo); b.textContent = window.__ooo ? 'Tap a room to mark it out of order' : 'Mark a room out of order'; return; }
+  if (d.att) { const [pid, st] = d.att.split('|'); S.setAttendance(pid, st); render(); return; }
+  if (d.acc) { const [pid, area, l] = d.acc.split('|'); ((S.d.access ||= {})[pid] ||= {}); if (l === 'off') delete S.d.access[pid][area]; else S.d.access[pid][area] = l; S.hook?.('access', { pid, area, level: l === 'off' ? null : l }); render(); toast('Saved and dated'); return; }
+  if (d.ht) { const [pid, task] = d.ht.split('|'); const a = ((S.d.htasks ||= {})[pid] ||= []); const on = !a.includes(task); S.d.htasks[pid] = on ? [...a, task] : a.filter(x => x !== task); S.hook?.('htask', { pid, task, on }); render(); toast('Saved and dated'); return; }
+  if (d.gm) { S.hook?.('gm', d.gm); S.d.access[d.gm] = Object.fromEntries(['today', 'briefs', 'decisions', 'safety', 'marketing', 'post_studio', 'leads', 'social', 'hiring', 'guest'].map(a => [a, 'do'])); S.d.htasks[d.gm] = ['post_ads', 'read_apps', 'book', 'score', 'offer']; render(); toast('Rosa’s setup saved and dated'); return; }
+  if (d.pause) { S.hook?.('pause', { pid: d.pause, active: false }); toast('Access paused. Their file and history are kept.'); return; }
   if (d.lang) { sess.lang = d.lang; saveSess(); render(); return; }
   if (d.act === 'signout') { sess.pid = null; sess.practice = false; saveSess(); if (inCloud()) { Cloud.clear(); sessionStorage.removeItem('omex-sess'); location.hash = ''; location.reload(); return; } go(''); render(); return; }
   if (d.act === 'home') { go(me() && isMgr(me()) && !sess.practice ? 'm' : 's'); return; }
@@ -602,7 +665,7 @@ function startCloud() {
   };
   setInterval(async () => {
     if (document.hidden) return;
-    try { await q; if (await Cloud.pull(S)) { const a = document.activeElement; if (!(a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) && !location.hash.startsWith('#s/task')) render(); } } catch {}
+    try { await q; const mePid = Cloud.pid; if (mePid && S.d.attendance && !S.d.attendance[mePid] && !sess.practice) S.setAttendance(mePid, 'in'); if (await Cloud.pull(S)) { const a = document.activeElement; if (!(a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) && !location.hash.startsWith('#s/task')) render(); } } catch {}
   }, 5000);
 }
 (async () => {
