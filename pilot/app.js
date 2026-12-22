@@ -81,6 +81,9 @@ function vHome() {
     inCloud() && canSee('today') ? `<a class="row" href="#m/lastnight">${I('doc')}<div class="tx"><b>Last night’s entry</b><span>${S.d.night ? 'Saved by the night auditor' : 'Not saved yet'}</span></div>${I('chev')}</a>` : '',
     inCloud() && canSee('today') ? `<a class="row" href="#s/reports">${I('send')}<div class="tx"><b>Night reports</b><span>${(S.d.reports || []).length} file${(S.d.reports || []).length === 1 ? '' : 's'} received for tonight</span></div>${I('chev')}</a>` : '',
     inCloud() && canSee('today') ? `<a class="row" href="#m/clips">${I('eye')}<div class="tx"><b>Training clips</b><span>${(S.d.clips || []).filter(c => c.enabled).length} of ${(S.d.clips || []).length} on · one per shift</span></div>${I('chev')}</a>` : '',
+    inCloud() ? `<a class="row" href="#m/shuttle">${I('van')}<div class="tx"><b>Shuttle pickups</b><span>${(S.d.pickups || []).filter(x => x.status === 'open').length} open today</span></div>${I('chev')}</a>` : '',
+    inCloud() ? `<a class="row" href="#m/safety">${I('alert')}<div class="tx"><b>Safety</b><span>${(S.d.incidents || []).filter(x => x.status === 'open').length} open incidents</span></div>${I('chev')}</a>` : '',
+    inCloud() && canSee('today') ? `<a class="row" href="#m/sops">${I('spark')}<div class="tx"><b>Rosa’s procedures</b><span>${(S.d.sops || []).length} topics staff can ask about</span></div>${I('chev')}</a>` : '',
     inCloud() && canSee('today') ? `<a class="row" href="#m/hold">${I('lock')}<div class="tx"><b>Rooms on hold${(S.d.hold || []).length ? ' · ' + S.d.hold.length : ''}</b><span>Repairs, checks and release</span></div>${I('chev')}</a>` : '',
     inCloud() && canSee('today') ? `<a class="row" href="#m/roomslook">${I('bed')}<div class="tx"><b>Rooms to look at</b><span>Same problem 3 or more times in 90 days</span></div>${I('chev')}</a>` : '',
     inCloud() && canSee('today') ? `<a class="row" href="#m/upkeep">${I('broom')}<div class="tx"><b>Upkeep schedule</b><span>Linen, deep clean, laundry, kitchen, building, slow days</span></div>${I('chev')}</a>` : '',
@@ -127,16 +130,29 @@ function vBoard(back) {
   <p class="note">${T('Tap cycles Dirty, Cleaning, Clean. Hold the Out of order button below for a broken room.', 'Un toque cambia Sucio, Limpiando, Limpio.')}</p>
   <div class="foot"><button class="btn" data-ooo-mode>${I('wrench')}${T('Mark a room out of order', 'Marcar cuarto fuera de servicio')}</button></div></div>`;
 }
+function rosaStaffing() {
+  const nowM = (() => { const t = tzNow(); return t.h * 60 + (t.m || 0); })(); const dow = ((new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Chicago' })).getDay() + 6) % 7) + 1;
+  const att = S.d.attendance || {}; const rows = [];
+  const sched = S.d.people.filter(p => !p.owner && p.work && p.work.from != null && p.work.to != null && (!(p.work.days || []).length || p.work.days.includes(dow)));
+  const late = sched.filter(p => nowM > p.work.from + 15 && nowM < p.work.to && att[p.id] !== 'in' && att[p.id] !== 'out');
+  late.forEach(p => rows.push(`${esc(p.name)} should be in since ${hlabel(p.work.from)} and is not in yet.`));
+  const hk = sched.filter(p => S.isHk(p)); const credits = (S.d.rooms || []).reduce((a, r) => a + (r.kind === 'co' ? 1 : r.kind === 'so' ? 0.5 : 0), 0);
+  const need = Math.max(1, Math.ceil(credits / 15));
+  if (credits && hk.length && hk.length < need) rows.push(`${credits} room credits today and ${hk.length} housekeeper${hk.length === 1 ? '' : 's'} scheduled. About ${need} would be comfortable (a sample of 15 credits each).`);
+  else if (credits && hk.length > need + 1) rows.push(`${hk.length} housekeepers are scheduled for ${credits} room credits. ${hk.length - need} fewer would still cover it (a sample of 15 credits each).`);
+  if (!rows.length) return `<div class="rosa" style="margin-bottom:16px"><div class="who">${I('spark')}Rosa</div><p>Staffing looks right for today.</p><p class="why">${sched.length ? sched.length + ' scheduled today.' : 'Add working days and hours to a person to let Rosa check.'} Rosa only suggests. You decide.</p></div>`;
+  return `<div class="rosa" style="margin-bottom:16px"><div class="who">${I('spark')}Rosa suggests</div>${rows.map(r => `<p>${r}</p>`).join('')}<p class="why">Rosa only suggests. You decide who to call or whether to hire.</p></div>`;
+}
 function vTeam() {
   const att = S.d.attendance || {}; const groups = {};
   S.d.people.filter(p => !p.owner).forEach(p => { const team = S.role(p.roles[0])?.team || 'Management'; (groups[team] ||= []).push(p); });
   const drv = S.d.roles.filter(r => /shuttle|driver/i.test(r.name_en)).map(r => { const cur = (S.d.daily || []).find(d => d.role_id === r.id)?.person_id || '';
     return `<div class="card" style="margin-bottom:16px"><b>${esc(r.name_en)}</b><span style="display:block;color:var(--muted);font-size:13px;margin:4px 0 12px">Today’s driver. The role is not tied to one person: pick who drives today. Check their licence and insurance first.</span><select class="inp" data-daily="${r.id}"><option value="">Nobody today</option>${S.d.people.map(x => `<option value="${x.id}" ${x.id === cur ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>`; }).join('');
-  return `<div class="wrap in">${header({ back: '#m' })}<p class="eye">${S.today()}</p><h1>Team today</h1><p class="sub">Staff are marked In when they sign in. Mark someone Out if they called off.</p>${drv}
+  return `<div class="wrap in">${header({ back: '#m' })}<p class="eye">${S.today()}</p><h1>Team today</h1><p class="sub">Staff are marked In when they sign in. Mark someone Out if they called off.</p>${rosaStaffing()}${drv}
   ${Object.entries(groups).map(([team, ps]) => { const inn = ps.filter(p => att[p.id] === 'in').length; const out = ps.filter(p => att[p.id] === 'out').length;
     return `<h2>${esc(team)}<span class="n">${inn} of ${ps.length} in${out ? ` · ${out} out` : ''}</span></h2>
     ${out ? `<div class="rosa" style="margin-bottom:12px"><div class="who">${I('spark')}Rosa suggests</div><p>${esc(team)} is ${out} short today.</p><p class="why">Ask off-duty staff under 40 hours first, then look at hiring if it keeps happening.</p><div class="foot" style="margin-top:12px"><a class="btn pri" href="#h">${I('users')}Open hiring</a></div></div>` : ''}
-    <div class="stack">${ps.map(p => `<div class="row">${I('users')}<div class="tx"><b>${esc(p.name)}</b><span>${att[p.id] === 'in' ? 'In' : att[p.id] === 'out' ? 'Out' : 'Not in yet'}</span></div><button class="chip" data-att="${p.id}|${att[p.id] === 'out' ? 'in' : 'out'}">${att[p.id] === 'out' ? 'Mark in' : 'Mark out'}</button></div>`).join('')}</div>`; }).join('')}</div>`;
+    <div class="stack">${ps.map(p => `<div class="row">${I('users')}<div class="tx"><b>${esc(p.name)}</b><span>${att[p.id] === 'in' ? 'In' : att[p.id] === 'out' ? 'Out' : 'Not in yet'}${workText(p.work) ? ' · ' + workText(p.work) : ''}</span></div><button class="chip" data-att="${p.id}|${att[p.id] === 'out' ? 'in' : 'out'}">${att[p.id] === 'out' ? 'Mark in' : 'Mark out'}</button></div>`).join('')}</div>`; }).join('')}</div>`;
 }
 
 // ---------- front desk, night entry, room map ----------
@@ -194,7 +210,7 @@ const usd = (n) => '$' + (+n).toFixed(2);
 const upkLeft = (it) => it.every_days - (it.last_done ? dayDiff(bizDay(), it.last_done) : it.every_days);
 const upkState = (it) => { const l = upkLeft(it); return l < 0 ? 'over' : l <= Math.min(14, Math.ceil(it.every_days / 4)) ? 'soon' : 'ok'; };
 const upkChip = (it) => { const l = upkLeft(it), st = upkState(it); return st === 'over' ? `<span class="chip" style="white-space:nowrap;color:var(--red,#ff6b6b);border-color:currentColor">Overdue ${-l} d</span>` : st === 'soon' ? `<span class="chip" style="white-space:nowrap">Due in ${l} d</span>` : `<span class="chip" style="white-space:nowrap;color:var(--muted)">In ${l} d</span>`; };
-const quotesFor = (itemId) => { const seen = new Set(); return (S.d.quotes || []).filter(q => q.item_id === itemId && !seen.has(q.supplier_id) && seen.add(q.supplier_id)).map(q => { const it = S.d.buys.find(b => b.id === itemId); return { ...q, per: q.pack_price / q.pack_qty * (it?.per_basis || 1), sup: (S.d.suppliers || []).find(x => x.id === q.supplier_id), old: dayDiff(bizDay(), new Date(q.checked_at).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' })) > 7 }; }).filter(q => q.sup).sort((a, b) => a.per - b.per); };
+const quotesFor = (itemId) => { const seen = new Set(); return (S.d.quotes || []).filter(q => q.item_id === itemId && !seen.has(q.supplier_id) && seen.add(q.supplier_id)).map(q => { const it = S.d.buys.find(b => b.id === itemId); return { ...q, per: (+q.pack_price + +(q.delivery_cost || 0)) / q.pack_qty * (it?.per_basis || 1), sup: (S.d.suppliers || []).find(x => x.id === q.supplier_id), old: dayDiff(bizDay(), new Date(q.checked_at).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' })) > 7 }; }).filter(q => q.sup).sort((a, b) => a.per - b.per); };
 const oldPrices = () => (S.d.buys || []).filter(b => quotesFor(b.id).some(q => q.old));
 const longMins = (n) => n >= 120 ? `${Math.floor(n / 60)} h ${n % 60} min` : `${n} min`;
 let openDec = null, buyForm = null;
@@ -276,13 +292,13 @@ function vBuy(itemId) {
     const qs = quotesFor(itemId);
     return `<div class="wrap narrow in">${nav}<p class="eye">Purchases</p><h1>${esc(it.name)}</h1>
     <p class="sub">Every price is shown per ${esc(it.per_label)}, so the suppliers can be compared.${it.spec ? ' ' + esc(it.spec) : ''}</p>
-    <div class="stack">${qs.map((q, i) => `<div class="card"><div style="display:flex;justify-content:space-between;gap:12px"><div><b>${esc(q.sup?.name || 'Supplier')}</b><span style="display:block;color:var(--muted);font-size:13px;margin-top:4px">Pack of ${+q.pack_qty} at ${usd(q.pack_price)}${q.getting ? ' · ' + esc(q.getting) : ''}<br>Checked ${fmt(q.checked_at)}${q.old ? ' · price old' : ''}</span></div><div style="text-align:right"><b style="font-size:20px">${usd(q.per)}</b>${i === 0 ? '<span class="chip" style="display:block;margin-top:6px">Cheapest</span>' : ''}</div></div></div>`).join('') || '<div class="card" style="color:var(--muted)">No price typed yet. A missing price says “not sent”. Rosa never guesses one.</div>'}</div>
+    <div class="stack">${qs.map((q, i) => `<div class="card"><div style="display:flex;justify-content:space-between;gap:12px"><div><b>${esc(q.sup?.name || 'Supplier')}</b><span style="display:block;color:var(--muted);font-size:13px;margin-top:4px">Pack of ${+q.pack_qty} at ${usd(q.pack_price)}${+q.delivery_cost ? ' + ' + usd(q.delivery_cost) + ' delivery' : ''}${q.getting ? ' · ' + esc(q.getting) : ''}<br>Checked ${fmt(q.checked_at)}${q.old ? ' · price old' : ''}</span></div><div style="text-align:right"><b style="font-size:20px">${usd(q.per)}</b>${i === 0 ? '<span class="chip" style="display:block;margin-top:6px">Cheapest</span>' : ''}</div></div></div>`).join('') || '<div class="card" style="color:var(--muted)">No price typed yet. A missing price says “not sent”. Rosa never guesses one.</div>'}</div>
     ${can && sups.length ? `<h2>Add a price</h2><form id="quoteForm" class="card"><input type="hidden" name="item" value="${it.id}"><label class="f" style="margin-top:0">Supplier</label><select class="inp" name="sup">${sups.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select>
-    <label class="f">How many in the pack</label><input class="inp" name="qty" type="number" step="any" min="0.01" inputmode="decimal" required><label class="f">Pack price (USD, before tax)</label><input class="inp" name="price" type="number" step="0.01" min="0" inputmode="decimal" required><label class="f">How you get it</label><input class="inp" name="getting" placeholder="Pickup, no minimum"><div class="foot"><button class="btn pri" type="submit">Save price</button></div></form>` : (can ? '<div class="card" style="color:var(--muted);margin-top:16px">Add a supplier first.</div>' : '')}</div>`;
+    <label class="f">How many in the pack</label><input class="inp" name="qty" type="number" step="any" min="0.01" inputmode="decimal" required><label class="f">Pack price (USD, before tax)</label><input class="inp" name="price" type="number" step="0.01" min="0" inputmode="decimal" required><label class="f">Delivery for this order (USD, 0 if pickup)</label><input class="inp" name="delivery" type="number" step="0.01" min="0" value="0" inputmode="decimal"><label class="f">Note (optional)</label><input class="inp" name="getting" placeholder="Free delivery over $200"><p class="note" style="margin:8px 0 0">Rosa adds the delivery and works out the price per ${esc(it.per_label)}. The date is saved with it.</p><div class="foot"><button class="btn pri" type="submit">Save price</button></div></form>` : (can ? '<div class="card" style="color:var(--muted);margin-top:16px">Add a supplier first.</div>' : '')}</div>`;
   }
   const best = items.map(b => ({ b, q: quotesFor(b.id) }));
   const top = best.filter(x => x.q.filter(y => !y.old).length >= 2).map(x => { const f = x.q.filter(y => !y.old); const save = x.b.per_month ? (f[f.length - 1].per - f[0].per) * x.b.per_month / (x.b.per_basis || 1) : 0; return { ...x, f, save }; }).sort((a, b) => b.save - a.save)[0];
-  const supForm = `<form id="supForm" class="card"><label class="f" style="margin-top:0">Name</label><input class="inp" name="name" required><label class="f">How you get its prices</label><input class="inp" name="how" placeholder="Price sheet, receipt, product link"><label class="f">Delivery or pickup</label><input class="inp" name="getting" placeholder="Pickup, no minimum"><div class="foot"><button class="btn" type="button" data-buyform="">Cancel</button><button class="btn pri" type="submit">Add supplier</button></div></form>`;
+  const supForm = `<form id="supForm" class="card"><label class="f" style="margin-top:0">Name</label><input class="inp" name="name" required><label class="f">Website (optional)</label><input class="inp" name="website" type="url" inputmode="url" placeholder="https://www.example.com"><label class="f">Delivery or pickup</label><input class="inp" name="getting" placeholder="Pickup, no minimum"><div class="foot"><button class="btn" type="button" data-buyform="">Cancel</button><button class="btn pri" type="submit">Add supplier</button></div></form>`;
   const itemForm = `<form id="itemForm" class="card"><label class="f" style="margin-top:0">What you buy</label><input class="inp" name="name" placeholder="Paper napkins, 2-ply dinner, white" required><label class="f">Compare prices per</label><input class="inp" name="label" placeholder="1,000 napkins" required><label class="f">How many is that</label><input class="inp" name="basis" type="number" step="any" min="0.01" value="1" required><label class="f">You buy about, each month (optional)</label><input class="inp" name="month" type="number" step="any" min="0"><div class="foot"><button class="btn" type="button" data-buyform="">Cancel</button><button class="btn pri" type="submit">Add item</button></div></form>`;
   return `<div class="wrap in">${nav}<p class="eye">Run the hotel</p><h1>Purchases</h1>
   <div class="grid2"><div>
@@ -292,7 +308,7 @@ function vBuy(itemId) {
   ${can ? (buyForm === 'item' ? `<h2>Add an item</h2>${itemForm}` : `<div class="foot"><button class="btn" data-buyform="item">${I('plus')}Add an item</button></div>`) : ''}
   </div><div>
   <h2 style="margin-top:0">My suppliers<span class="n">${sups.length}</span></h2>
-  <div class="stack">${sups.map(x => `<div class="card"><b>${esc(x.name)}</b><span style="display:block;color:var(--muted);font-size:13px;margin-top:4px">${esc(x.how || 'You type the prices')}${x.getting ? ' · ' + esc(x.getting) : ''}</span></div>`).join('') || '<div class="card" style="color:var(--muted)">About five suppliers is plenty.</div>'}</div>
+  <div class="stack">${sups.map(x => `<div class="card"><b>${esc(x.name)}</b><span style="display:block;color:var(--muted);font-size:13px;margin-top:4px">${x.website ? `<a href="${esc(x.website)}" target="_blank" rel="noopener noreferrer" style="color:inherit">${esc(x.website.replace(/^https:\/\//, ''))}</a>` : esc(x.how || 'You type the prices')}${x.getting ? ' · ' + esc(x.getting) : ''}</span></div>`).join('') || '<div class="card" style="color:var(--muted)">About five suppliers is plenty.</div>'}</div>
   ${can ? (buyForm === 'sup' ? `<h2>Add a supplier</h2>${supForm}` : `<div class="foot"><button class="btn" data-buyform="sup">${I('plus')}Add a supplier</button></div>`) : ''}
   <p class="note">Rosa only knows prices you type. No supplier sign-in and no ordering.</p>
   </div></div></div>`;
@@ -477,7 +493,7 @@ function vClips() {
   ${can ? `<h2>Per shift</h2><div class="chips">${[0, 1, 2].map(k => chipBtn(n === k, `data-clipsper="${k}"`, k === 0 ? 'Off' : k + (k === 1 ? ' clip' : ' clips'))).join('')}</div>` : ''}
   <h2>Today, clocked in<span class="n">${inNow.filter(x => done(x.id)).length} of ${inNow.length} watched</span></h2>
   <div class="stack">${inNow.map(x => `<div class="row" style="cursor:default">${I(done(x.id) ? 'check' : 'users')}<div class="tx"><b>${esc(x.name)}</b><span>${done(x.id) ? 'Watched today' : 'Not yet'}</span></div></div>`).join('') || '<div class="card" style="color:var(--muted)">Nobody is clocked in.</div>'}</div></div>
-  <div>${groups.map(([g, n2]) => `<h2 style="${g === 'housekeeping' ? 'margin-top:0' : ''}">${n2}</h2><div class="stack">${clips.filter(c => c.role_group === g).map(c => `<div class="card"><div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start"><div><b>${esc(c.title)}</b><span style="display:block;color:var(--muted);font-size:13px;margin-top:4px">${c.lang === 'es' ? 'Spanish' : 'English'} · ${Math.round(c.minutes * 10) / 10} min${c.start_here ? ' · start here' : ''}${c.minutes > 10 ? ' · monthly block' : ''}<br>${esc(c.source || '')}</span></div>${can ? `<button class="chip" aria-pressed="${c.enabled}" data-clipon="${c.id}|${c.enabled ? 0 : 1}">${c.enabled ? 'On' : 'Off'}</button>` : `<span class="chip">${c.enabled ? 'On' : 'Off'}</span>`}</div></div>`).join('')}</div>`).join('')}</div></div></div>`;
+  <div>${groups.map(([g, n2]) => `<h2 style="${g === 'housekeeping' ? 'margin-top:0' : ''}">${n2}</h2><div class="stack">${clips.filter(c => c.role_group === g).map(c => `<div class="card"><div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start"><div><b>${esc(c.title)}</b><span style="display:block;color:var(--muted);font-size:13px;margin-top:4px">${c.lang === 'es' ? 'Spanish' : 'English'} · ${Math.round(c.minutes * 10) / 10} min${c.start_here ? ' · start here' : ''}${c.minutes > 10 ? ' · monthly block' : ''}<br>${esc(c.source || '')}<br>${c.last_check ? (c.last_ok ? 'Link checked ' + fmt(c.last_check).split(',')[0] + ': plays' : c.last_ok === false ? '<b style="color:var(--text)">Link problem (' + esc(c.last_note || '') + '). Replace or turn it off.</b>' : 'Link not checked') : 'Link not checked yet'}</span></div>${can ? `<button class="chip" aria-pressed="${c.enabled}" data-clipon="${c.id}|${c.enabled ? 0 : 1}">${c.enabled ? 'On' : 'Off'}</button>` : `<span class="chip">${c.enabled ? 'On' : 'Off'}</span>`}</div></div>`).join('')}</div>`).join('')}</div></div></div>`;
 }
 
 const sizeTxt = (n) => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
@@ -691,6 +707,11 @@ function vPeople() {
   <a class="row new" href="#m/person/new">${I('plus')}<div class="tx"><b>Add a person</b></div></a></div></div>`;
 }
 
+const hhmmIn = (m) => m == null ? '' : `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+const toMin = (v) => { const m = /^(\d{2}):(\d{2})$/.exec(v || ''); return m ? +m[1] * 60 + +m[2] : null; };
+const hlabel = (m) => { const h = Math.floor(m / 60), mm = m % 60; return `${h % 12 || 12}${mm ? ':' + String(mm).padStart(2, '0') : ''} ${h < 12 ? 'AM' : 'PM'}`; };
+const DAYN = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const workText = (w) => w && w.from != null && w.to != null ? `${(w.days || []).length === 7 || !(w.days || []).length ? 'Every day' : (w.days || []).map(d => DAYN[d]).join(' ')} · ${hlabel(w.from)}–${hlabel(w.to)}` : '';
 function vPerson(id) {
   const p = id === 'new' ? { name: '', lang: 'en', roles: [], lead: false } : S.person(id);
   if (!p) return vPeople();
@@ -699,6 +720,9 @@ function vPerson(id) {
    <label class="f" style="margin-top:0">Name</label><input class="inp" name="name" required value="${esc(p.name)}">
    <label class="f">Language</label><div class="chips" data-group="lang">${[['en', 'English'], ['es', 'Español']].map(([k, n]) => `<button type="button" class="chip" aria-pressed="${p.lang === k}" data-val="${k}">${n}</button>`).join('')}</div>
    <label class="f">Roles (any number)</label><div class="chips" data-group="roles" data-multi>${S.d.roles.map(r => `<button type="button" class="chip" aria-pressed="${p.roles.includes(r.id)}" data-val="${r.id}">${I(r.icon || 'users')}${esc(r.name_en)}</button>`).join('')}</div>
+   <label class="f">Working days</label><div class="chips" data-group="days" data-multi>${[[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [7, 'Sun']].map(([k, n]) => `<button type="button" class="chip" aria-pressed="${(p.work?.days || []).includes(k)}" data-val="${k}">${n}</button>`).join('')}</div>
+   <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><div><label class="f">Starts</label><input class="inp" type="time" name="wfrom" value="${hhmmIn(p.work?.from)}"></div><div><label class="f">Ends</label><input class="inp" type="time" name="wto" value="${hhmmIn(p.work?.to)}"></div></div>
+   <p class="hint">${I('clock')}Optional. Rosa uses it to see who should be here now and whether a team is short.</p>
    <label class="f">Property lead</label><div class="chips" data-group="lead">${[['1', 'Yes, runs the property'], ['', 'No']].map(([k, n]) => `<button type="button" class="chip" aria-pressed="${!!p.lead === !!k}" data-val="${k}">${n}</button>`).join('')}</div>
    <p class="hint">${I('send')}Anything with no owner goes to the property lead. At a one-person property, that is everything.</p>
    <div class="foot"><button class="btn pri" type="submit">Save</button></div>
@@ -712,14 +736,16 @@ function vPerson(id) {
 
 function vSettings() {
   return `<div class="wrap narrow in">${header({ back: '#m' })}<p class="eye">Settings</p><h1>Settings and data</h1>
-  <form id="hotelForm" class="card"><label class="f" style="margin-top:0">Hotel name</label><input class="inp" name="name" value="${esc(S.d.hotel.name)}"><div class="foot"><button class="btn pri" type="submit">Save</button></div></form>
+  ${inCloud() ? `<form id="setForm" class="card"><label class="f" style="margin-top:0">Hotel name</label><input class="inp" name="name" value="${esc(S.d.hotel.name)}"><label class="f">Front desk phone</label><input class="inp" name="phone" inputmode="tel" value="${esc(S.d.hotel.profile?.phone || '')}" placeholder="(210) 555-0100"><label class="f">Address</label><input class="inp" name="address" value="${esc(S.d.hotel.profile?.address || '')}"><div class="foot"><button class="btn pri" type="submit">Save</button></div></form>
+  <h2>Rooms<span class="n">${(S.d.rooms || []).length}</span></h2><div class="card"><p style="margin:0 0 12px;color:var(--muted);font-size:15px">${[...new Set((S.d.rooms || []).map(r => r.floor))].sort().map(f => `Floor ${f}: ${(S.d.rooms || []).filter(r => r.floor === f).length}`).join(' · ') || 'No rooms yet'}. Rooms that are not on this list are refused everywhere.</p>
+   <form id="roomsAddForm"><div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px"><div><label class="f" style="margin-top:0">Floor</label><input class="inp" name="floor" type="number" inputmode="numeric" min="1" max="60" required></div><div><label class="f" style="margin-top:0">First room</label><input class="inp" name="from" type="number" inputmode="numeric" required></div><div><label class="f" style="margin-top:0">Last room</label><input class="inp" name="to" type="number" inputmode="numeric" required></div></div><label class="f">Skip these numbers (optional)</label><input class="inp" name="skip" placeholder="213, 206"><div class="foot"><button class="btn" type="submit">Add these rooms</button></div></form></div>` : `<form id="hotelForm" class="card"><label class="f" style="margin-top:0">Hotel name</label><input class="inp" name="name" value="${esc(S.d.hotel.name)}"><div class="foot"><button class="btn pri" type="submit">Save</button></div></form>`}
   ${inCloud() ? `<h2>Hours</h2><div class="card"><b>Restaurant</b><span style="display:block;color:var(--muted);font-size:15px;margin:4px 0 12px">6:00–10:00 AM and 5:00–9:00 PM</span><b>Bar</b><span style="display:block;color:var(--muted);font-size:15px;margin-top:4px">${S.d.hotel.bar_open ? 'Open' : 'Closed. The TABC license has not been renewed, so no bar tasks can be published.'}</span></div>` : ''}
-  <h2>Copy the setup to another device</h2>
+  ${inCloud() ? '' : `  <h2>Copy the setup to another device</h2>
   <div class="card"><p style="margin:0 0 16px;color:var(--muted);font-size:15px">Copy the setup code, send it to the other device, and paste it there. It holds roles, tasks, people and alerts.</p>
    <div class="foot" style="margin-top:0"><button class="btn" data-act="copyexport">${I('doc')}Copy setup code</button></div>
    <label class="f">Paste a setup code</label><textarea class="inp" id="importBox" placeholder="Paste here"></textarea>
    <div class="foot"><button class="btn" data-act="import">Load setup</button></div></div>
-  <h2>Start over</h2><div class="card"><div class="foot" style="margin-top:0"><button class="btn red" data-act="reset">Reset to sample hotel</button></div></div>
+  <h2>Start over</h2><div class="card"><div class="foot" style="margin-top:0"><button class="btn red" data-act="reset">Reset to sample hotel</button></div></div>`}
   <h2>Change history</h2><div class="card">${S.d.log.slice(0, 12).map(l => `<div style="font-size:13px;color:var(--muted);padding:4px 0">${fmt(l.at)} · ${esc(l.kind)}: ${esc(l.what)}</div>`).join('') || '<span style="color:var(--muted)">No changes yet.</span>'}</div></div>`;
 }
 
@@ -744,7 +770,8 @@ function vStaffHome() {
   ${!sess.practice && isDesk(p) ? vBefore(p) + vOpenIssuesCard(p) : ''}
   ${!sess.practice && isNight(p) ? vImOk(p) : ''}
   ${!sess.practice && inCloud() && S.isHk(p) ? `<a class="row" href="#s/path" style="margin-top:16px">${I('list')}<div class="tx"><b>${T('Your room path', 'Tu ruta del cuarto')}</b><span>${T('7 stops, with audio', '7 pasos, con audio')}</span></div>${I('chev')}</a>` : ''}
-  ${!sess.practice && inCloud() ? vRoleCards(p) : ''}
+  ${!sess.practice && inCloud() ? vClockCard() : ''}
+  ${!sess.practice && inCloud() ? vRoleCards(p) + vRoleCards2(p) : ''}
   ${!sess.practice ? vClipCard(p) : ''}
   <a class="row" href="#s/ask" style="margin-top:16px">${I('spark')}<div class="tx"><b>${T('Ask Rosa how', 'Pregunte a Rosa cómo')}</b><span>${T('Answers from this hotel’s procedures', 'Respuestas de los procedimientos del hotel')}</span></div>${I('chev')}</a>
   ${(() => { const rs = S.roomsFor(p.id); if (!S.isHk(p) || !rs.length || S.d.plan.day !== S.today()) return '';
@@ -944,8 +971,8 @@ const isMgrNow = () => inCloud() && (S.d.me?.owner || lvlOf('today') === 'do');
 const photoForm = (id, pre, btnAttr, label) => `<label class="card" style="display:block;text-align:center;border-style:dashed;margin:8px 0"><b>${T('Take a photo of the room', 'Tome una foto del cuarto')}</b><span style="display:block;color:var(--muted);font-size:13px;margin-top:4px">${T('Room only. No guests, no bags.', 'Solo el cuarto. Sin huéspedes ni maletas.')}</span><input type="file" id="${pre}-${id}" accept="image/*" capture="environment" style="position:absolute;opacity:0;width:1px;height:1px"></label><button class="btn pri" ${btnAttr}="${id}">${label}</button>`;
 function holdCard(i, inner) {
   const rc = i.report_count ?? (S.d.issues || []).find(x => x.id === i.id)?.report_count;
-  return `<div class="card"><div style="display:flex;justify-content:space-between;gap:8px"><b>${T('Room', 'Cuarto')} ${esc(i.room_no)} · ${esc(pn(i.problem))}</b>${rc > 1 ? `<span style="color:var(--muted);font-size:13px"> · ${T('reported', 'reportado')} ${rc}×</span>` : ''}${i.hazard ? `<span class="pill" style="border:1px solid var(--line);border-radius:999px;padding:1px 8px;font-size:11px;font-weight:700">${T('Safety', 'Seguridad')}</span>` : ''}</div>
-   <span style="display:block;color:var(--muted);font-size:13px;margin:4px 0 8px">${fmt(i.created_at)}${i.moved_to ? ` · ${T('guest moved to', 'huésped movido a')} ${esc(i.moved_to)}` : ''}</span>
+  return `<div class="card"><div style="display:flex;justify-content:space-between;gap:8px"><b>${T('Room', 'Cuarto')} ${esc(i.room_no)} · ${esc(pn(i.problem))}</b>${i.hazard ? `<span class="pill" style="flex:none;white-space:nowrap;border:1px solid var(--line);border-radius:999px;padding:1px 8px;font-size:11px;font-weight:700">${T('Safety', 'Seguridad')}</span>` : ''}</div>
+   <span style="display:block;color:var(--muted);font-size:13px;margin:4px 0 8px">${fmt(i.created_at)}${rc > 1 ? ` · ${T('reported', 'reportado')} ${rc}×` : ''}${i.moved_to ? ` · ${T('guest moved to', 'huésped movido a')} ${esc(i.moved_to)}` : ''}</span>
    ${i.photo_path ? `<img data-photo="${esc(i.photo_path)}" alt="" style="width:100%;max-height:200px;object-fit:cover;border-radius:12px;background:var(--surface-2)">` : ''}
    ${i.fix_photo ? `<p class="why" style="margin:8px 0 4px">${T('Repair photo', 'Foto de la reparación')}</p><img data-photo="${esc(i.fix_photo)}" alt="" style="width:100%;max-height:200px;object-fit:cover;border-radius:12px;background:var(--surface-2)">` : ''}
    ${inner}</div>`;
@@ -994,6 +1021,63 @@ function vRoleCards(p) {
     + (isLaundry(p) ? row('#s/laundry', 'list', T('Laundry log', 'Registro de lavandería'), T('Dryer lint and monthly count', 'Pelusa y conteo mensual')) : '');
 }
 
+// ---------- clock, shuttle, safety hub, settings, procedures (items 4 to 7) ----------
+function clockState() {
+  const ps = (S.d.punches || []).slice().sort((a, b) => new Date(a.at) - new Date(b.at)); let last = null, start = null, ms = 0, brk = 0, bs = null;
+  for (const x of ps) { const t = +new Date(x.at);
+    if (x.kind === 'in') { start = t; ms = 0; brk = 0; last = 'in'; }
+    else if (x.kind === 'break_start' && start) { ms += t - start; start = null; bs = t; last = 'break_start'; }
+    else if (x.kind === 'break_end') { if (bs) brk += t - bs; bs = null; start = t; last = 'break_end'; }
+    else if (x.kind === 'out') { if (start) ms += t - start; start = null; last = 'out'; } }
+  if (start) ms += Date.now() - start; if (bs) brk += Date.now() - bs;
+  return { last, worked: ms, brk };
+}
+const mm = (ms) => `${Math.floor(ms / 3600e3)} h ${Math.floor(ms % 3600e3 / 60e3)} min`;
+function vClockCard() {
+  const st = clockState(); const on = st.last === 'in' || st.last === 'break_end', brk = st.last === 'break_start';
+  const btn = (k, ic, txt, pri) => `<button class="btn${pri ? ' pri' : ''}" data-punch="${k}">${I(ic)}${txt}</button>`;
+  return `<div class="card" style="margin-top:16px"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><b>${brk ? T('On a break', 'En descanso') : on ? T('On the clock', 'En turno') : T('Not clocked in', 'Sin marcar entrada')}</b><span style="display:block;color:var(--muted);font-size:13px;margin-top:4px">${st.last && st.last !== 'out' || (S.d.punches || []).length ? `${T('Worked', 'Trabajado')} ${mm(st.worked)}${st.brk ? ` · ${T('break', 'descanso')} ${mm(st.brk)}` : ''}` : T('Tap Clock in to start', 'Toque Entrada para empezar')}</span></div></div>
+  <div class="foot" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px">${brk ? btn('break_end', 'check', T('End break', 'Terminar descanso'), true) : on ? btn('break_start', 'clock', T('Start break', 'Iniciar descanso')) + btn('out', 'check', T('Clock out', 'Salida')) : btn('in', 'clock', T('Clock in', 'Entrada'), true)}</div></div>`;
+}
+const isDriver = (p) => p.roles.some(r => S.role(r)?.team === 'Transport');
+function vShuttle() {
+  const p = me(); const list = (S.d.pickups || []).slice().sort((a, b) => a.at_time.localeCompare(b.at_time)); const canAdd = isDesk(p) || isMgrNow();
+  const t12 = (v) => { const [h, m] = v.split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
+  return `<div class="wrap narrow in">${header({ back: isMgr(p) && location.hash.startsWith('#m') ? '#m' : '#s' })}<p class="eye">${S.today()}</p><h1>${T('Shuttle pickups', 'Recogidas del transporte')}</h1><p class="sub">${T('One list for today’s driver. The guest’s name is cleared when the trip is done.', 'Una lista para el conductor de hoy. El nombre del huésped se borra al terminar el viaje.')}</p>
+  <div class="stack">${list.map(x => `<div class="card" style="${x.status === 'done' ? 'opacity:.55' : ''}"><div style="display:flex;justify-content:space-between;gap:12px;align-items:center"><div><b>${t12(x.at_time)} · ${esc(x.place)}</b><span style="display:block;color:var(--muted);font-size:13px;margin-top:4px">${x.guest ? esc(x.guest) + ' · ' : ''}${x.pax} ${T(x.pax === 1 ? 'person' : 'people', x.pax === 1 ? 'persona' : 'personas')}${x.status === 'done' ? ' · ' + T('done', 'listo') : ''}</span></div>${x.status === 'open' ? `<button class="btn" data-pkdone="${x.id}">${I('check')}${T('Done', 'Listo')}</button>` : ''}</div></div>`).join('') || `<div class="card" style="color:var(--muted)">${T('No pickups for today yet.', 'Aún no hay recogidas para hoy.')}</div>`}</div>
+  ${canAdd ? `<h2>${T('Add a pickup', 'Agregar recogida')}</h2><form id="pickupForm" class="card"><label class="f" style="margin-top:0">${T('Guest name or room', 'Huésped o cuarto')}</label><input class="inp" name="guest" placeholder="Room 215" required>
+   <label class="f">${T('Pickup place', 'Lugar de recogida')}</label><input class="inp" name="place" placeholder="${T('Airport, hotel lobby, address', 'Aeropuerto, lobby, dirección')}" required>
+   <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><div><label class="f">${T('Time', 'Hora')}</label><input class="inp" type="time" name="time" required></div><div><label class="f">${T('People', 'Personas')}</label><input class="inp" type="number" name="pax" min="1" max="20" value="1" inputmode="numeric" required></div></div>
+   <div class="foot"><button class="btn pri" type="submit">${T('Add to the list', 'Agregar a la lista')}</button></div></form>` : ''}</div>`;
+}
+const INC = [['injury', 'Injury', 'Lesión'], ['hazard', 'Hazard', 'Peligro'], ['guest', 'Guest problem', 'Problema con huésped'], ['security', 'Security', 'Seguridad'], ['other', 'Other', 'Otro']];
+let incKind = 'hazard';
+function vSafety() {
+  const p = me(); const can = canSee('safety') || isMgrNow(); const list = S.d.incidents || []; const onDuty = S.d.people.filter(x => (S.d.attendance || {})[x.id] === 'in' && (isMgr(x) || x.lead));
+  return `<div class="wrap narrow in">${header({ back: isMgr(p) && location.hash.startsWith('#m') ? '#m' : '#s' })}<p class="eye">${T('Safety hub', 'Centro de seguridad')}</p><h1>${T('Safety', 'Seguridad')}</h1>
+  <div class="alert"><div class="who">${I('alert')}${T('Emergency', 'Emergencia')}</div><p>${T('Anyone in danger: call 911 first, then press SOS (red, top right).', 'Si alguien está en peligro: llame al 911 y luego presione SOS (rojo, arriba a la derecha).')}</p><div class="foot" style="margin-top:12px"><a class="btn pri" href="tel:911">${T('Call 911', 'Llamar al 911')}</a></div></div>
+  <h2>${T('On duty now', 'De turno ahora')}</h2><div class="card">${onDuty.map(x => `<div class="line" style="padding:8px 0"><div class="tx"><b>${esc(x.name)}</b><span>${x.lead ? T('Property lead', 'Jefe de propiedad') : T('Manager', 'Gerente')}</span></div></div>`).join('') || `<span style="color:var(--muted)">${T('No manager is marked in. Press SOS to reach management.', 'Ningún gerente marcado. Presione SOS para avisar a gerencia.')}</span>`}</div>
+  <h2>${T('Report an incident', 'Reportar un incidente')}</h2>
+  <form id="incForm" class="card"><div class="chips">${INC.map(([k, en, es]) => chipBtn(incKind === k, `data-inckind="${k}"`, T(en, es))).join('')}</div>
+   <label class="f">${T('Where', 'Dónde')}</label><input class="inp" name="place" placeholder="${T('Room, lobby, pool', 'Cuarto, lobby, alberca')}">
+   <label class="f">${T('What happened', 'Qué pasó')}</label><textarea class="inp" name="note" required></textarea>
+   <label class="card" style="display:block;text-align:center;border-style:dashed;margin-top:12px"><b>${T('Add a photo (optional)', 'Agregue una foto (opcional)')}</b><input type="file" id="incPhoto" accept="image/*" capture="environment" style="position:absolute;opacity:0;width:1px;height:1px"></label>
+   <div class="foot"><button class="btn pri" type="submit">${T('Send to management', 'Enviar a gerencia')}</button></div></form>
+  <h2>${can ? T('Recent incidents', 'Incidentes recientes') : T('Your reports', 'Sus reportes')}<span class="n">${list.length}</span></h2>
+  <div class="stack">${list.slice(0, 15).map(i => `<div class="card"><b>${esc(T(...(INC.find(x => x[0] === i.kind)?.slice(1) || ['Other', 'Otro'])))}${i.place ? ' · ' + esc(i.place) : ''}</b><span style="display:block;color:var(--muted);font-size:13px;margin:4px 0">${fmt(i.created_at)} · ${esc(nameOf(i.person_id))}${i.status === 'closed' ? ' · ' + T('closed', 'cerrado') : ''}</span>${i.note ? `<p style="margin:0">${esc(i.note)}</p>` : ''}${i.photo_path ? `<img data-photo="${esc(i.photo_path)}" alt="" style="width:100%;max-height:200px;object-fit:cover;border-radius:12px;margin-top:8px;background:var(--surface-2)">` : ''}${can && i.status === 'open' ? `<div class="foot" style="margin-top:8px"><button class="btn" data-incclose="${i.id}">${T('Close', 'Cerrar')}</button></div>` : ''}</div>`).join('') || `<div class="card" style="color:var(--muted)">${T('None yet.', 'Ninguno aún.')}</div>`}</div></div>`;
+}
+function vSops() {
+  const list = S.d.sops || [];
+  return `<div class="wrap narrow in">${header({ back: '#m' })}<p class="eye">Rosa</p><h1>Rosa’s procedures</h1><p class="sub">What Rosa answers when staff ask “how do I…”. Edit the words here. Staff see the change at once.</p>
+  <div class="stack">${list.map(k => `<details class="card"><summary style="cursor:pointer"><b>${esc(k.topic_en)}</b></summary><form id="sopForm" data-sop="${esc(k.id)}" style="margin-top:12px"><label class="f" style="margin-top:0">Topic (English)</label><input class="inp" name="topic_en" value="${esc(k.topic_en)}" required><label class="f">Tema (español)</label><input class="inp" name="topic_es" value="${esc(k.topic_es || '')}"><label class="f">Words staff may type (separated by spaces)</label><input class="inp" name="words" value="${esc(k.words || '')}"><label class="f">Answer (English)</label><textarea class="inp" name="en" required>${esc(k.en)}</textarea><label class="f">Respuesta (español)</label><textarea class="inp" name="es">${esc(k.es || '')}</textarea><div class="foot"><button class="btn pri" type="submit">Save</button></div></form></details>`).join('') || '<div class="card" style="color:var(--muted)">No procedures yet.</div>'}</div></div>`;
+}
+function vRoleCards2(p) {
+  const row = (href, ic, a, b) => `<a class="row" href="${href}" style="margin-top:16px">${I(ic)}<div class="tx"><b>${a}</b><span>${b}</span></div>${I('chev')}</a>`;
+  const open = (S.d.pickups || []).filter(x => x.status === 'open').length;
+  return ((isDesk(p) || isDriver(p) || isMgrNow()) ? row('#s/shuttle', 'van', T('Shuttle pickups', 'Recogidas del transporte'), open ? T(`${open} open today`, `${open} abiertas hoy`) : T('None open', 'Ninguna abierta')) : '')
+    + row('#s/safety', 'alert', T('Safety', 'Seguridad'), T('Call 911, report an incident', 'Llame al 911, reporte un incidente'));
+}
+
 // ---------- router ----------
 function render() {
   const h = location.hash.slice(1); const parts = h.split('/'); const p = me();
@@ -1017,6 +1101,8 @@ function render() {
     else if (parts[1] === 'clip') html = vClip(parts[2]);
     else if (parts[1] === 'openrooms') html = vOpenRooms();
     else if (parts[1] === 'hold') html = vHold();
+    else if (parts[1] === 'shuttle') html = vShuttle();
+    else if (parts[1] === 'safety') html = vSafety();
     else if (parts[1] === 'linen') html = vLinen();
     else if (parts[1] === 'laundry') html = vLaundry();
     else if (parts[1] === 'check') html = vRoomCheck(parts[2]);
@@ -1026,7 +1112,7 @@ function render() {
     else html = vStaffHome();
   } else {
     const v = parts[1];
-    html = v === 'hold' ? vHold() : v === 'clips' ? vClips() : v === 'roomslook' ? vRoomsLook() : v === 'lastnight' ? `<div class="wrap narrow in">${header({ back: '#m' })}<h1>Last night’s entry</h1>${vNightSummary()}</div>` : v === 'tip' ? `<div class="wrap narrow in">${header({ back: '#m' })}<h1>Today’s best practice</h1>${(() => { const tip = S.tipFor(me().id); return tip ? `<div class="rosa"><div class="who">${I('light')}Knowledge corner</div><p>${esc(tip.en)}</p><p class="why">${esc(tip.why)} Source: ${esc(tip.source)}.</p></div>` : '<div class="card">No tip today.</div>'; })()}</div>` : v === 'upkeep' ? vUpkeep() : v === 'buy' ? vBuy(parts[2]) : v === 'board' ? vBoard('#m') : v === 'team' ? vTeam() : v === 'access' ? (parts[2] === 'history' ? vAccessHistory() : vAccess()) : v === 'roles' ? vRoles() : v === 'role' ? vRole(parts[2]) : v === 'task' ? vTask(parts[2], parts[3]) : v === 'people' ? vPeople() : v === 'person' ? vPerson(parts[2]) : v === 'alerts' ? vAlerts() : v === 'settings' ? vSettings() : v === 'practice' ? vPractice() : v === 'rooms' ? vRooms() : vHome();
+    html = v === 'hold' ? vHold() : v === 'shuttle' ? vShuttle() : v === 'safety' ? vSafety() : v === 'sops' ? vSops() : v === 'clips' ? vClips() : v === 'roomslook' ? vRoomsLook() : v === 'lastnight' ? `<div class="wrap narrow in">${header({ back: '#m' })}<h1>Last night’s entry</h1>${vNightSummary()}</div>` : v === 'tip' ? `<div class="wrap narrow in">${header({ back: '#m' })}<h1>Today’s best practice</h1>${(() => { const tip = S.tipFor(me().id); return tip ? `<div class="rosa"><div class="who">${I('light')}Knowledge corner</div><p>${esc(tip.en)}</p><p class="why">${esc(tip.why)} Source: ${esc(tip.source)}.</p></div>` : '<div class="card">No tip today.</div>'; })()}</div>` : v === 'upkeep' ? vUpkeep() : v === 'buy' ? vBuy(parts[2]) : v === 'board' ? vBoard('#m') : v === 'team' ? vTeam() : v === 'access' ? (parts[2] === 'history' ? vAccessHistory() : vAccess()) : v === 'roles' ? vRoles() : v === 'role' ? vRole(parts[2]) : v === 'task' ? vTask(parts[2], parts[3]) : v === 'people' ? vPeople() : v === 'person' ? vPerson(parts[2]) : v === 'alerts' ? vAlerts() : v === 'settings' ? vSettings() : v === 'practice' ? vPractice() : v === 'rooms' ? vRooms() : vHome();
   }
   $app.innerHTML = html;
   if (document.getElementById('sig')) initSig();
@@ -1063,6 +1149,10 @@ document.addEventListener('click', async (e) => {
     b.disabled = true; try { await Cloud.req('/rest/v1/linen_checks', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify([{ hotel_id: await Cloud.hotelId(), week_start: mondayIso(), person_id: Cloud.pid, counts, note }]) }); await Cloud.pull(S); toast(T('Saved.', 'Guardado.')); } catch (x) { toast(/duplicate|unique/i.test(x.message) ? T('Already saved this week', 'Ya guardado esta semana') : x.message); } render(); return; }
   if (d.lgsave) { const kind = d.lgsave; const qty = {}; if (kind === 'count') LINEN.forEach(([en], k) => { qty[en] = +(document.getElementById('lc-' + k)?.value || 0); }); const note = kind === 'lint' ? (document.getElementById('lg-note')?.value || null) : null;
     b.disabled = true; try { await Cloud.req('/rest/v1/laundry_log', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify([{ hotel_id: await Cloud.hotelId(), kind, day: todayIso(), person_id: Cloud.pid, qty, note }]) }); await Cloud.pull(S); toast(T('Saved.', 'Guardado.')); } catch (x) { toast(x.message); } render(); return; }
+  if (d.punch) { b.disabled = true; try { await Cloud.rpc('punch', { p_kind: d.punch }); await Cloud.pull(S); if (d.punch === 'in') S.d.attendance[Cloud.pid] = 'in'; } catch (x) { toast(x.message); } render(); return; }
+  if (d.pkdone) { b.disabled = true; try { await Cloud.rpc('finish_pickup', { p_id: d.pkdone }); await Cloud.pull(S); toast(T('Done. The guest name is cleared.', 'Listo. El nombre del huésped se borró.')); } catch (x) { toast(x.message); } render(); return; }
+  if (d.inckind) { incKind = d.inckind; document.querySelectorAll('[data-inckind]').forEach(x => x.setAttribute('aria-pressed', x.dataset.inckind === incKind)); return; }
+  if (d.incclose) { try { await Cloud.req('/rest/v1/incidents?id=eq.' + d.incclose, { method: 'PATCH', body: JSON.stringify({ status: 'closed' }) }); await Cloud.pull(S); } catch (x) { toast(x.message); } render(); return; }
   if ('speak' in d) { speakPath(); return; }
   if (d.finstep) { fin.step = d.finstep; render(); return; }
   if (d.finitem) { fin.items = fin.items.includes(d.finitem) ? fin.items.filter(x => x !== d.finitem) : [...fin.items, d.finitem]; render(); return; }
@@ -1230,9 +1320,9 @@ document.addEventListener('submit', async (e) => {
     e.preventDefault(); const fd = new FormData(e.target); const hid = await Cloud.hotelId(); const id = e.target.id;
     try {
       const nm = (fd.get('name') || '').trim().toLowerCase(); if ((id === 'supForm' && (S.d.suppliers || []).some(x => x.name.trim().toLowerCase() === nm)) || (id === 'itemForm' && (S.d.buys || []).some(x => x.name.trim().toLowerCase() === nm))) { toast('That name is already in your list'); return; }
-      if (id === 'supForm') await Cloud.up('suppliers', [{ hotel_id: hid, name: fd.get('name').trim(), how: fd.get('how').trim() || null, getting: fd.get('getting').trim() || null }]);
+      if (id === 'supForm') await Cloud.up('suppliers', [{ hotel_id: hid, name: fd.get('name').trim(), how: null, website: ((w) => /^https:\/\/[^\s]+\.[^\s]+$/i.test(w) ? w : null)((fd.get('website') || '').trim()), getting: fd.get('getting').trim() || null }]);
       if (id === 'itemForm') await Cloud.up('buy_items', [{ hotel_id: hid, name: fd.get('name').trim(), per_label: fd.get('label').trim(), per_basis: +fd.get('basis') || 1, per_month: fd.get('month') ? +fd.get('month') : null }]);
-      if (id === 'quoteForm') await Cloud.up('price_quotes', [{ hotel_id: hid, item_id: fd.get('item'), supplier_id: fd.get('sup'), pack_qty: +fd.get('qty'), pack_price: +fd.get('price'), getting: fd.get('getting').trim() || null, entered_by: Cloud.pid }]);
+      if (id === 'quoteForm') await Cloud.up('price_quotes', [{ hotel_id: hid, item_id: fd.get('item'), supplier_id: fd.get('sup'), pack_qty: +fd.get('qty'), pack_price: +fd.get('price'), delivery_cost: +fd.get('delivery') || 0, getting: fd.get('getting').trim() || null, entered_by: Cloud.pid }]);
       buyForm = null; await Cloud.pull(S); render(); toast('Saved');
     } catch (x) { toast(x.message); }
     return; }
@@ -1257,7 +1347,7 @@ document.addEventListener('submit', async (e) => {
   }
   if (f.id === 'personForm') {
     const id = location.hash.split('/')[2];
-    const np = S.upsertPerson({ ...(id !== 'new' ? { id } : {}), name: fd.get('name').trim(), lang: pick('lang') || 'en', roles: pick('roles') || [], lead: !!pick('lead') });
+    const np = S.upsertPerson({ ...(id !== 'new' ? { id } : {}), name: fd.get('name').trim(), lang: pick('lang') || 'en', roles: pick('roles') || [], lead: !!pick('lead'), work: { days: (pick('days') || []).map(Number), from: toMin(fd.get('wfrom')), to: toMin(fd.get('wto')) } });
     if (inCloud() && id === 'new') { const pin = String(Math.floor(100000 + Math.random() * 900000)); q = q.then(() => Cloud.rpc('set_pin', { p_person: np.id, p_pin: pin })).catch(() => {}); toast(`Saved. ${np.name}’s PIN is ${pin}. Write it down.`); }
     else toast('Saved');
     go('m/people');
@@ -1294,3 +1384,20 @@ function startCloud() {
 })();
 
 { const _r = render; render = function () { if (location.hash.startsWith('#s/clip/') && document.getElementById('ytp') && document.querySelector('[data-init]')) return; _r(); hydratePhotos(); initClip(); }; }
+
+document.addEventListener('submit', async (e) => {
+  const id = e.target.id; if (!['pickupForm', 'incForm', 'setForm', 'roomsAddForm', 'sopForm'].includes(id)) return;
+  e.preventDefault(); const fd = new FormData(e.target); const btn = e.target.querySelector('[type=submit]'); if (btn) btn.disabled = true;
+  try {
+    const hid = await Cloud.hotelId();
+    if (id === 'pickupForm') { await Cloud.req('/rest/v1/shuttle_pickups', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify([{ hotel_id: hid, day: todayIso(), guest: fd.get('guest').trim(), place: fd.get('place').trim(), at_time: fd.get('time'), pax: +fd.get('pax') || 1, created_by: Cloud.pid }]) }); await Cloud.pull(S); toast(T('Added.', 'Agregado.')); }
+    if (id === 'incForm') { const f = document.getElementById('incPhoto')?.files?.[0]; const path = f ? await Cloud.photo(S, f) : null; await Cloud.rpc('report_incident', { p_kind: incKind, p_place: fd.get('place') || '', p_note: fd.get('note') || '', p_photo: path || '' }); await Cloud.pull(S); toast(T('Sent. Management is told.', 'Enviado. Gerencia ya sabe.')); }
+    if (id === 'setForm') { const profile = { ...(S.d.hotel.profile || {}), phone: (fd.get('phone') || '').trim(), address: (fd.get('address') || '').trim() }; const name = (fd.get('name') || '').trim() || S.d.hotel.name; await Cloud.req('/rest/v1/hotels?id=eq.' + hid, { method: 'PATCH', body: JSON.stringify({ name, profile }) }); await Cloud.pull(S); toast(T('Saved.', 'Guardado.')); }
+    if (id === 'roomsAddForm') { const fl = +fd.get('floor'), a = +fd.get('from'), z = +fd.get('to'); const skip = new Set(String(fd.get('skip') || '').split(/[ ,]+/).filter(Boolean)); const rows = [];
+      for (let n = a; n <= z && rows.length < 200; n++) if (!skip.has(String(n))) rows.push({ hotel_id: hid, room_no: String(n), floor: fl });
+      if (!fl || !a || !z || z < a || !rows.length) throw new Error('Check the floor and the first and last room number');
+      await Cloud.up('hotel_rooms', rows, 'hotel_id,room_no'); await Cloud.rpc('seed_rooms', { p_rooms: rows.map(r => ({ no: r.room_no, floor: r.floor, kind: 'co' })) }); await Cloud.pull(S); toast(`${rows.length} rooms added.`); }
+    if (id === 'sopForm') { const sid = e.target.dataset.sop; await Cloud.req('/rest/v1/sops?id=eq.' + sid, { method: 'PATCH', body: JSON.stringify({ topic_en: fd.get('topic_en').trim(), topic_es: (fd.get('topic_es') || '').trim() || null, words: (fd.get('words') || '').trim(), en: fd.get('en').trim(), es: (fd.get('es') || '').trim() || null, updated_at: new Date().toISOString() }) }); await Cloud.pull(S); toast('Saved'); }
+    render();
+  } catch (x) { toast(x.message); if (btn) btn.disabled = false; }
+});
