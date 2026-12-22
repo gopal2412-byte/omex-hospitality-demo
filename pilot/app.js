@@ -24,7 +24,7 @@ const me = () => sess.pid && S.person(sess.pid);
 const inCloud = () => !!S.cloud;
 const AREAS = [
   ['Run the hotel', [['today', 'Today', 'Tasks, roles, rooms and alerts for the day'], ['briefs', 'Rosa briefs', 'Monday GM brief and the monthly summary'], ['decisions', 'Decisions', 'Only the Yes questions in their own areas'], ['safety', 'Safety', 'Exit plan, drills, lone-worker alerts, incidents']]],
-  ['Money and sales', [['rates', 'Rates and demand', 'Nightly rate plan and the events behind it'], ['marketing', 'Marketing', 'Rosa’s marketing plan, leads and offers'], ['post_studio', 'Post Studio', 'Event posts. Posting still needs your Yes'], ['leads', 'Group leads', 'Groups coming to San Antonio and Rosa’s drafts'], ['social', 'Social results', 'Views, likes and DMs for each post'], ['contracts', 'Sales contracts', 'Group, corporate and event contracts']]],
+  ['Money and sales', [['rates', 'Rates and demand', 'Nightly rate plan and the events behind it'], ['purchases', 'Purchases', 'Suppliers, items and the prices you type'], ['marketing', 'Marketing', 'Rosa’s marketing plan, leads and offers'], ['post_studio', 'Post Studio', 'Event posts. Posting still needs your Yes'], ['leads', 'Group leads', 'Groups coming to San Antonio and Rosa’s drafts'], ['social', 'Social results', 'Views, likes and DMs for each post'], ['contracts', 'Sales contracts', 'Group, corporate and event contracts']]],
   ['People', [['hiring', 'Hiring and roles', 'Opens into six hiring tasks, below'], ['pay', 'Pay plan', 'Staff pay and incentive plan'], ['people', 'Staff accounts and PINs', 'Add or pause staff, reset a PIN'], ['files', 'Employee files', 'Private to you unless you switch it on']]],
   ['Guest experience', [['guest', 'Guest experience', 'Lobby TV, guest tablet and the hotel map']]],
 ];
@@ -72,38 +72,29 @@ function vSignIn() {
 
 // ---------- management ----------
 function vHome() {
-  const p = me();
-  const mine = decideItems();
-  const tip = S.tipFor(p.id);
-  const crit = S.d.tasks.filter(t => t.importance === 'crit').length;
+  const p = me(); const items = decideItems();
+  const rows = [
+    inCloud() ? `<button class="row" data-pushon id="pushRow">${I('bell')}<div class="tx"><b>Alerts on this phone</b><span id="pushState">Checking…</span></div>${I('chev')}</button>` : '',
+    inCloud() && S.d.me?.owner ? `<a class="row" href="#m/access">${I('lock')}<div class="tx"><b>Access</b><span>Choose what each manager sees and does</span></div>${I('chev')}</a>` : '',
+    canSee('today') ? `<a class="row" href="#m/roles">${I('list')}<div class="tx"><b>Roles and tasks</b><span>${S.d.roles.length} roles · ${S.d.tasks.length} tasks · ${S.d.tasks.filter(t => t.importance === 'crit').length} Critical</span></div>${I('chev')}</a>` : '',
+    canSee('hiring') ? `<a class="row" href="#h">${I('users')}<div class="tx"><b>Hiring</b><span>Owner: ${esc(S.hiringOwner().name)} · ${S.d.candidates.filter(c => !['hired', 'not-now'].includes(c.stage)).length} active</span></div>${I('chev')}</a>` : '',
+    inCloud() && canSee('today') ? `<a class="row" href="#m/lastnight">${I('doc')}<div class="tx"><b>Last night’s entry</b><span>${S.d.night ? 'Saved by the night auditor' : 'Not saved yet'}</span></div>${I('chev')}</a>` : '',
+    inCloud() && canSee('today') ? `<a class="row" href="#s/reports">${I('send')}<div class="tx"><b>Night reports</b><span>${(S.d.reports || []).length} file${(S.d.reports || []).length === 1 ? '' : 's'} received for tonight</span></div>${I('chev')}</a>` : '',
+    inCloud() && canSee('today') ? `<a class="row" href="#m/upkeep">${I('broom')}<div class="tx"><b>Upkeep schedule</b><span>Linen, deep clean, laundry, kitchen, building, slow days</span></div>${I('chev')}</a>` : '',
+    inCloud() && canSee('purchases') ? `<a class="row" href="#m/buy">${I('cart')}<div class="tx"><b>Purchases</b><span>Your suppliers and the cheapest price you typed</span></div>${I('chev')}</a>` : '',
+    `<a class="row" href="#m/team">${I('users')}<div class="tx"><b>Team today</b><span>Who is in, who is out, extra people needed</span></div>${I('chev')}</a>`,
+    `<a class="row" href="#m/board">${I('bed')}<div class="tx"><b>Room board</b><span>Every room live: clean, dirty, out of order</span></div>${I('chev')}</a>`,
+    `<a class="row" href="#m/rooms">${I('bed')}<div class="tx"><b>Rooms today</b><span>Rosa splits rooms by floor and workload</span></div>${I('chev')}</a>`,
+    `<a class="row" href="#m/people">${I('users')}<div class="tx"><b>People</b><span>Give anyone any role, set the property lead</span></div>${I('chev')}</a>`,
+    `<a class="row" href="#m/tip">${I('light')}<div class="tx"><b>Today’s best practice</b><span>Knowledge corner</span></div>${I('chev')}</a>`,
+    `<a class="row" href="#m/practice">${I('eye')}<div class="tx"><b>See it as staff will</b><span>Practice mode, nothing saved</span></div>${I('chev')}</a>`,
+    `<a class="row" href="#m/settings">${I('doc')}<div class="tx"><b>Settings and data</b><span>Hotel hours, copy setup to another device</span></div>${I('chev')}</a>`,
+  ].filter(Boolean);
   return `<div class="wrap in">${header()}
   <p class="eye">${esc(S.d.hotel.name)} · ${nowSA()}</p>
   <h1>Good ${new Date().getHours() < 12 ? 'morning' : 'day'}, ${esc(p.name)}.</h1>
-  <p class="sub">${mine.length ? `${mine.length} ${mine.length === 1 ? 'thing needs' : 'things need'} you.` : 'Nothing needs you right now.'}</p>
-  <div class="stats"><div><b>${S.d.roles.length}</b><span>Roles</span></div><div><b>${S.d.tasks.length}</b><span>Tasks</span></div><div><b>${crit}</b><span>Critical</span></div></div>
-  <div class="grid2"><div>
-   ${vFlags()}
-   ${inCloud() ? vNightSummary() : ''}
-   ${vDecide()}
-   ${tip ? `<h2>Today’s best practice</h2><div class="rosa"><div class="who">${I('light')}Knowledge corner</div><p>${esc(tip.en)}</p><p class="why">${esc(tip.why)} Source: ${esc(tip.source)}.</p></div>` : ''}
-  </div><div>
-   <h2>Set up the team</h2>
-   <div class="stack">
-    ${inCloud() ? `<button class="row" data-pushon id="pushRow">${I('bell')}<div class="tx"><b>Alerts on this phone</b><span id="pushState">Checking…</span></div>${I('chev')}</button>` : ''}
-    ${inCloud() && S.d.me?.owner ? `<a class="row" href="#m/access">${I('lock')}<div class="tx"><b>Access</b><span>Choose what each manager sees and does</span></div>${I('chev')}</a>` : ''}
-    ${canSee('today') ? `<a class="row" href="#m/roles">${I('list')}<div class="tx"><b>Roles and tasks</b><span>Add any role, its tasks and how important each one is</span></div>${I('chev')}</a>` : ''}
-    ${canSee('hiring') ? `<a class="row" href="#h">${I('users')}<div class="tx"><b>Hiring</b><span>Owner: ${esc(S.hiringOwner().name)} · ${S.d.candidates.filter(c => !['hired', 'not-now'].includes(c.stage)).length} active</span></div>${I('chev')}</a>` : ''}
-    ${inCloud() && canSee('today') ? `<a class="row" href="#s/reports">${I('send')}<div class="tx"><b>Night reports</b><span>${(S.d.reports || []).length} file${(S.d.reports || []).length === 1 ? '' : 's'} received for tonight</span></div>${I('chev')}</a>` : ''}
-    ${inCloud() && canSee('today') ? `<a class="row" href="#m/upkeep">${I('broom')}<div class="tx"><b>Upkeep schedule</b><span>Linen, deep clean, laundry, kitchen and building, with slow days</span></div>${I('chev')}</a>` : ''}
-    ${inCloud() && canSee('rates') ? `<a class="row" href="#m/buy">${I('cart')}<div class="tx"><b>Purchases</b><span>Your suppliers and the cheapest price you typed</span></div>${I('chev')}</a>` : ''}
-    <a class="row" href="#m/team">${I('users')}<div class="tx"><b>Team today</b><span>Who is in, who is out, and whether you need extra people</span></div>${I('chev')}</a>
-    <a class="row" href="#m/board">${I('bed')}<div class="tx"><b>Room board</b><span>Every room live: clean, dirty, out of order</span></div>${I('chev')}</a>
-    <a class="row" href="#m/rooms">${I('bed')}<div class="tx"><b>Rooms today</b><span>Rosa splits rooms by floor and workload, with ready times</span></div>${I('chev')}</a>
-    <a class="row" href="#m/people">${I('users')}<div class="tx"><b>People</b><span>Give anyone any role, set the property lead</span></div>${I('chev')}</a>
-    <a class="row" href="#m/practice">${I('eye')}<div class="tx"><b>See it as staff will</b><span>Practice mode, orange screen, nothing saved</span></div>${I('chev')}</a>
-    <a class="row" href="#m/settings">${I('doc')}<div class="tx"><b>Settings and data</b><span>Hotel name, copy setup to another device</span></div>${I('chev')}</a>
-   </div>
-  </div></div></div>`;
+  <p class="sub">${items.length ? `Rosa lists ${items.length} ${items.length === 1 ? 'thing' : 'things'} for you to decide, most important first.` : 'Nothing needs you right now.'}</p>
+  <div class="grid2"><div>${vDecide()}</div><div><h2 style="margin-top:0">Menu: all areas</h2><div class="stack">${rows.join('')}</div></div></div></div>`;
 }
 
 function vAccess() {
@@ -199,53 +190,72 @@ const usd = (n) => '$' + (+n).toFixed(2);
 const upkLeft = (it) => it.every_days - (it.last_done ? dayDiff(bizDay(), it.last_done) : it.every_days);
 const upkState = (it) => { const l = upkLeft(it); return l < 0 ? 'over' : l <= Math.min(14, Math.ceil(it.every_days / 4)) ? 'soon' : 'ok'; };
 const upkChip = (it) => { const l = upkLeft(it), st = upkState(it); return st === 'over' ? `<span class="chip" style="white-space:nowrap;color:var(--red,#ff6b6b);border-color:currentColor">Overdue ${-l} d</span>` : st === 'soon' ? `<span class="chip" style="white-space:nowrap">Due in ${l} d</span>` : `<span class="chip" style="white-space:nowrap;color:var(--muted)">In ${l} d</span>`; };
-const quotesFor = (itemId) => { const seen = new Set(); return (S.d.quotes || []).filter(q => q.item_id === itemId && !seen.has(q.supplier_id) && seen.add(q.supplier_id)).map(q => { const it = S.d.buys.find(b => b.id === itemId); return { ...q, per: q.pack_price / q.pack_qty * (it?.per_basis || 1), sup: (S.d.suppliers || []).find(x => x.id === q.supplier_id), old: dayDiff(bizDay(), new Date(q.checked_at).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' })) > 7 }; }).sort((a, b) => a.per - b.per); };
+const quotesFor = (itemId) => { const seen = new Set(); return (S.d.quotes || []).filter(q => q.item_id === itemId && !seen.has(q.supplier_id) && seen.add(q.supplier_id)).map(q => { const it = S.d.buys.find(b => b.id === itemId); return { ...q, per: q.pack_price / q.pack_qty * (it?.per_basis || 1), sup: (S.d.suppliers || []).find(x => x.id === q.supplier_id), old: dayDiff(bizDay(), new Date(q.checked_at).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' })) > 7 }; }).filter(q => q.sup).sort((a, b) => a.per - b.per); };
 const oldPrices = () => (S.d.buys || []).filter(b => quotesFor(b.id).some(q => q.old));
+const longMins = (n) => n >= 120 ? `${Math.floor(n / 60)} h ${n % 60} min` : `${n} min`;
+let openDec = null, buyForm = null;
 
 function decideItems() {
   const p = me(); const out = [];
   const mine = S.d.alerts.filter(a => !a.ack && (a.to === p.id || (!a.to && p.lead)));
-  mine.filter(a => ['sos', 'safety', 'needs-talk', 'absence'].includes(a.kind)).forEach(a => out.push({ tier: 1, html: alertCard(a) }));
-  if (canSee('hiring')) (S.d.drafts || []).filter(d => d.status === 'waiting' && d.kind === 'offer').forEach(d => { const c = S.cand(d.cand_id); out.push({ tier: 2, html: `<a class="row" href="#h">${I('doc')}<div class="tx"><b>Send the offer to ${esc(c?.name || 'the candidate')}?</b><span>Rosa drafted it. Only you can send an offer or set pay.</span></div>${I('chev')}</a>` }); });
-  mine.filter(a => !['sos', 'safety', 'needs-talk', 'absence'].includes(a.kind) && ['offer', 'missed-crit'].includes(a.kind)).forEach(a => out.push({ tier: 2, html: alertCard(a) }));
-  const ex = (S.d.extra || []).length; if (ex) out.push({ tier: 2, html: `<a class="row" href="#s/extra">${I('broom')}<div class="tx"><b>${ex} room${ex === 1 ? '' : 's'} need${ex === 1 ? 's' : ''} an extra clean</b><span>Asked by the front desk. Housekeeping marks them done.</span></div>${I('chev')}</a>` });
-  if (canSee('today')) { const req = (S.d.upkeep || []).filter(i => i.required && upkState(i) === 'over'); if (req.length) out.push({ tier: 2, html: `<a class="row" href="#m/upkeep">${I('alert')}<div class="tx"><b>${req.length} required upkeep job${req.length === 1 ? ' is' : 's are'} overdue</b><span>${esc(req[0].task)}${req.length > 1 ? ' and more' : ''}. Required jobs never wait for a slow day.</span></div>${I('chev')}</a>` });
-    const q = (S.d.upkeep || []).filter(i => !i.required && upkState(i) === 'over'); if (q.length) out.push({ tier: 3, html: `<a class="row" href="#m/upkeep">${I('broom')}<div class="tx"><b>${q.length} upkeep job${q.length === 1 ? '' : 's'} past due</b><span>Rosa fits them into the next slow days.</span></div>${I('chev')}</a>` }); }
-  if (canSee('rates')) { const o = oldPrices(); if (o.length) out.push({ tier: 3, html: `<a class="row" href="#m/buy">${I('cart')}<div class="tx"><b>${o.length} price${o.length === 1 ? ' is' : 's are'} over 7 days old</b><span>${esc(o[0].name)}${o.length > 1 ? ' and more' : ''}. Check before you buy.</span></div>${I('chev')}</a>` }); }
-  mine.filter(a => ['ask', 'done'].includes(a.kind)).forEach(a => out.push({ tier: 3, html: alertCard(a) }));
+  const push = (tier, icon, title, html, key) => out.push({ tier, icon, title, html, key: key || title });
+  // Safety first. Several alerts about the same person become one row.
+  const grouped = new Map();
+  mine.filter(a => ['sos', 'safety'].includes(a.kind)).forEach(a => { const k = a.kind + (a.person_id || ''); const g = grouped.get(k); if (!g) grouped.set(k, { ...a, _ids: [a.id] }); else { g._ids.push(a.id); if (new Date(a.at) > new Date(g.at)) Object.assign(g, { ...a, _ids: g._ids }); } });
+  grouped.forEach(a => { const why = (a.why || '').replace(/for (\d+) min/, (m, n) => 'for ' + longMins(+n)); const title = a.kind === 'sos' ? `${S.person(a.person_id)?.name || 'Staff'} pressed SOS` : why.split('. ')[0].replace(/ and no manager has answered/, '');
+    push(1, 'alert', title, alertCard({ ...a, id: a._ids.join(','), why }), 'g' + a._ids[0]); });
+  mine.filter(a => a.kind === 'needs-talk').forEach(a => push(1, 'users', `${S.person(a.person_id)?.name} asked for help before work`, alertCard(a), a.id));
+  mine.filter(a => a.kind === 'absence').forEach(a => push(1, 'users', `${S.person(a.person_id)?.name} is out today`, alertCard(a), a.id));
+  if (canSee('hiring')) (S.d.drafts || []).filter(d => d.status === 'waiting' && d.kind === 'offer').forEach(d => { const c = S.cand(d.cand_id); push(2, 'doc', `Send the offer to ${c?.name || 'the candidate'}?`, `<div class="rosa"><div class="who">${I('doc')}Hiring · offer</div><p>Send the offer to ${esc(c?.name || 'the candidate')}?</p><p class="why">Rosa drafted it. Only you can send an offer or set pay.</p><div class="foot"><a class="btn pri" href="#h">Open and decide</a></div></div>`, d.id); });
+  mine.filter(a => ['offer', 'missed-crit'].includes(a.kind)).forEach(a => push(2, a.kind === 'offer' ? 'doc' : 'alert', a.kind === 'offer' ? `Offer to approve: ${S.cand(a.cand_id)?.name || ''}` : 'A Critical task was missed', alertCard(a), a.id));
+  if (canSee('today')) S.rosaFlags().slice(0, 4).forEach(x => push(2, x.icon, x.title, `<div class="rosa"><div class="who">${I(x.icon)}Rosa suggests</div><p>${esc(x.title)}</p><p class="why">${esc(x.why)}</p><div class="foot" style="display:grid;grid-template-columns:2fr 1fr 1fr"><a class="btn pri" href="#${x.go}">${esc(x.yes)}</a><button class="btn" data-dismiss="${esc(x.key)}">No</button><a class="btn" href="#${x.go}">Change</a></div></div>`, 'f' + x.key));
+  const ex = (S.d.extra || []).length; if (ex) push(2, 'broom', `${ex} room${ex === 1 ? '' : 's'} need${ex === 1 ? 's' : ''} an extra clean`, `<div class="rosa"><div class="who">${I('broom')}Extra clean</div><p>${ex} room${ex === 1 ? '' : 's'} need${ex === 1 ? 's' : ''} an extra clean</p><p class="why">Asked by the front desk. Housekeeping marks them done.</p><div class="foot"><a class="btn pri" href="#s/extra">Open the list</a></div></div>`, 'extra');
+  if (canSee('today')) { const req = (S.d.upkeep || []).filter(i => i.required && upkState(i) === 'over'); if (req.length) push(2, 'alert', `${req.length} required upkeep job${req.length === 1 ? ' is' : 's are'} overdue`, `<div class="rosa"><div class="who">${I('alert')}Upkeep</div><p>${req.length} required job${req.length === 1 ? ' is' : 's are'} overdue</p><p class="why">${esc(req[0].task)}${req.length > 1 ? ' and more' : ''}. Required jobs never wait for a slow day.</p><div class="foot"><a class="btn pri" href="#m/upkeep">Open the schedule</a></div></div>`, 'reqover');
+    const q = (S.d.upkeep || []).filter(i => !i.required && upkState(i) === 'over'); if (q.length) push(3, 'broom', `${q.length} upkeep job${q.length === 1 ? '' : 's'} past due`, `<div class="rosa"><div class="who">${I('broom')}Upkeep</div><p>${q.length} upkeep job${q.length === 1 ? '' : 's'} past due</p><p class="why">Rosa fits them into the next slow days.</p><div class="foot"><a class="btn pri" href="#m/upkeep">Open the schedule</a></div></div>`, 'qover'); }
+  if (canSee('purchases')) { const o = oldPrices(); if (o.length) push(3, 'cart', `${o.length} price${o.length === 1 ? ' is' : 's are'} over 7 days old`, `<div class="rosa"><div class="who">${I('cart')}Purchases</div><p>${o.length} price${o.length === 1 ? ' is' : 's are'} over 7 days old</p><p class="why">${esc(o[0].name)}${o.length > 1 ? ' and more' : ''}. Check before you buy.</p><div class="foot"><a class="btn pri" href="#m/buy">Open purchases</a></div></div>`, 'oldp'); }
+  mine.filter(a => ['ask', 'done'].includes(a.kind)).forEach(a => push(3, a.kind === 'ask' ? 'spark' : 'check', a.kind === 'ask' ? 'A question Rosa could not answer' : 'A task was finished', alertCard(a), a.id));
   return out;
 }
 function vDecide() {
-  const items = decideItems();
-  const tiers = [[1, 'Decide first: people and safety'], [2, 'Decide today'], [3, 'Decide this week']];
-  const body = tiers.map(([n, t]) => { const x = items.filter(i => i.tier === n); return x.length ? `<h2>${t}<span class="n">${x.length} waiting</span></h2><div class="stack">${x.map(i => i.html).join('')}</div>` : ''; }).join('');
-  return `${body || `<h2>Needs you</h2><div class="card"><span style="color:var(--muted)">Nothing is waiting for you. Rosa will list decisions here in order, most important first.</span></div>`}<p class="note"><a class="pill" href="#m/alerts">All alerts</a></p>`;
+  const items = decideItems(); const tn = { 1: 'Decide first', 2: 'Today', 3: 'This week' };
+  if (!items.length) return `<div class="card"><b>Nothing is waiting for you.</b><span style="display:block;color:var(--muted);font-size:15px;margin-top:6px">Rosa lists decisions here, most important first. Safety comes first.</span></div>`;
+  const cur = items.find(i => i.key === openDec) || items[0];
+  return `<div class="stack">${items.slice(0, 8).map(i => i === cur ? `<div><p class="eye" style="margin:0 0 8px">${tn[i.tier]} · open</p>${i.html}</div>` : `<button class="row" data-opendec="${esc(i.key)}">${I(i.icon)}<div class="tx"><b>${esc(i.title)}</b></div><span style="color:var(--muted);font-size:12px;white-space:nowrap">${tn[i.tier]}</span>${I('chev')}</button>`).join('')}</div>${items.length > 8 ? `<p class="note"><a class="pill" href="#m/alerts">${items.length - 8} more · all alerts</a></p>` : ''}`;
 }
 
+function jobCard(i, can) {
+  return `<div class="card"><div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start"><div><b>${esc(i.task)}</b><span style="display:block;color:var(--muted);font-size:13px;margin-top:4px">${i.required ? 'Required · ' : ''}${esc(i.who || '')}${i.minutes ? ' · ' + i.minutes + ' min' : ''} · last done ${i.last_done ? i.last_done.slice(5, 7) + '/' + i.last_done.slice(8) + '/' + i.last_done.slice(0, 4) : 'never'}</span></div>${upkChip(i)}</div>
+    ${can ? `<div class="foot" style="margin-top:12px;align-items:center"><label style="color:var(--muted);font-size:13px">Every <input class="inp" style="width:92px;min-height:44px;display:inline-block;text-align:center;padding:0 8px" type="number" min="1" max="800" data-upkevery="${i.id}" value="${i.every_days}"> days</label><button class="btn" data-upkdone="${i.id}">${I('check')}Done today</button></div>` : ''}</div>`;
+}
 function vUpkeep() {
   const items = S.d.upkeep || []; const can = lvlOf('today') === 'do';
-  const areas = [...new Set(items.map(i => i.area))];
-  const over = items.filter(i => upkState(i) === 'over').length, soon = items.filter(i => upkState(i) === 'soon').length;
+  const att = items.filter(i => upkState(i) !== 'ok').sort((a, b) => upkLeft(a) - upkLeft(b));
+  const rest = items.filter(i => upkState(i) === 'ok').sort((a, b) => a.area.localeCompare(b.area) || upkLeft(a) - upkLeft(b));
+  const over = items.filter(i => upkState(i) === 'over').length, soon = att.length - over;
   const hk = S.d.people.filter(x => x.active !== false && x.roles.some(r => /room attendant|housekeep/i.test(S.role(r)?.name_en || ''))).length || 4;
   const fc = Object.fromEntries((S.d.forecast || []).map(f => [f.day, f.rooms_sold]));
-  const days = Array.from({ length: 7 }, (_, i) => { const d = new Date(Date.parse(bizDay() + 'T12:00:00Z') + (i + 1) * 864e5); return d.toISOString().slice(0, 10); });
-  const plan = (sold) => { if (sold == null) return null; if (sold > 70) return { slow: false, n: 0 }; const spare = hk * 450 - 25 * sold - 60; return { slow: true, n: Math.max(0, Math.min(Math.floor(spare / 80), 6, hk * 2)), spare }; };
-  const dueQ = items.filter(i => !i.required && upkState(i) !== 'ok').sort((a, b) => upkLeft(a) - upkLeft(b));
-  return `<div class="wrap narrow in">${header({ back: '#m' })}<p class="eye">Run the hotel</p><h1>Upkeep schedule</h1>
+  const days = Array.from({ length: 7 }, (_, i) => new Date(Date.parse(bizDay() + 'T12:00:00Z') + (i + 1) * 864e5).toISOString().slice(0, 10));
+  const plan = (sold) => { if (sold == null) return null; if (sold > 70) return { slow: false, n: 0 }; const spare = hk * 450 - 25 * sold - 60; return { slow: true, n: Math.max(0, Math.min(Math.floor(spare / 80), 6, hk * 2)) }; };
+  const dueQ = att.filter(i => !i.required);
+  return `<div class="wrap in">${header({ back: '#m' })}<p class="eye">Run the hotel</p><h1>Upkeep schedule</h1>
+  <div class="grid2"><div>
   <div class="rosa"><div class="who">${I('spark')}Rosa</div><p>${over ? `${over} job${over === 1 ? ' is' : 's are'} past due and ${soon} due soon.` : soon ? `Nothing is past due. ${soon} due soon.` : 'Everything is on schedule.'}</p><p class="why">Required jobs (safety, permits, fire) never wait for a slow day. Quality jobs go on slow days. The numbers are samples you can change.</p></div>
   <h2>Slow days<span class="n">next 7 days</span></h2>
-  <div class="card"><p style="margin:0 0 12px;color:var(--muted);font-size:15px">Type the rooms you expect to sell. A day with 70 or fewer is slow. Rosa then counts spare housekeeping time (${hk} housekeeper${hk === 1 ? "" : "s"}) and plans deep-clean visits, never more than 2 rooms each or 6 a day.</p>
+  <div class="card"><p style="margin:0 0 12px;color:var(--muted);font-size:15px">Type the rooms you expect to sell. A day with 70 or fewer is slow. Rosa counts spare housekeeping time (${hk} housekeeper${hk === 1 ? '' : 's'}) and plans deep-clean visits, at most 2 rooms each and 6 a day.</p>
   <div class="stack">${days.map(d => { const sold = fc[d]; const pl = plan(sold); const lab = new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: '2-digit', day: '2-digit', timeZone: 'UTC' });
-    return `<div class="row" style="cursor:default"><div class="tx"><b>${lab}</b><span>${pl ? (pl.slow ? (pl.n ? `Slow. Rosa plans ${pl.n} deep-clean visit${pl.n === 1 ? '' : 's'} (about ${Math.round(pl.n * 80 / 60 * 10) / 10} hours)` : 'Slow, but no spare time after the buffer') : 'Busy. No upkeep visits') : 'Rooms expected not typed yet'}</span></div><input class="inp" style="width:92px;min-height:44px;text-align:center;padding:0 8px" type="number" inputmode="numeric" min="0" max="117" placeholder="–" data-fc="${d}" value="${sold ?? ''}" ${can ? '' : 'disabled'} aria-label="Rooms expected ${lab}"></div>`; }).join('')}</div>
-  ${dueQ.length ? `<p class="why" style="margin:12px 0 0;color:var(--muted);font-size:14px">First in line for slow days: ${dueQ.slice(0, 3).map(i => esc(i.task)).join('; ')}.</p>` : ''}
-  <p class="why" style="margin:8px 0 0;color:var(--muted);font-size:13px">Which rooms get the deep clean comes from room history, which is not switched on in this pilot yet.</p></div>
-  ${areas.map(a => `<h2>${esc(a)}</h2><div class="stack">${items.filter(i => i.area === a).sort((x, y) => upkLeft(x) - upkLeft(y)).map(i => `<div class="card"><div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start"><div><b>${esc(i.task)}</b><span style="display:block;color:var(--muted);font-size:13px;margin-top:4px">${i.required ? 'Required · ' : ''}${esc(i.who || '')} · ${i.minutes} min · last done ${i.last_done ? i.last_done.slice(5, 7) + '/' + i.last_done.slice(8) + '/' + i.last_done.slice(0, 4) : 'never'}</span></div>${upkChip(i)}</div>
-    ${can ? `<div class="foot" style="margin-top:12px;align-items:center"><label style="color:var(--muted);font-size:13px">Every <input class="inp" style="width:92px;min-height:44px;display:inline-block;text-align:center;padding:0 8px" type="number" min="1" max="800" data-upkevery="${i.id}" value="${i.every_days}"> days</label><button class="btn" data-upkdone="${i.id}">${I('check')}Done today</button></div>` : ''}</div>`).join('')}</div>`).join('') || '<div class="card" style="color:var(--muted)">No upkeep jobs yet.</div>'}
-  </div>`;
+    return `<div class="row" style="cursor:default"><div class="tx"><b>${lab}</b><span>${pl ? (pl.slow ? (pl.n ? `Slow. Rosa plans ${pl.n} visit${pl.n === 1 ? '' : 's'}, about ${Math.round(pl.n * 80 / 60 * 10) / 10} hours` : 'Slow, but no spare time after the buffer') : 'Busy. No upkeep visits') : 'Rooms expected not typed yet'}</span></div><input class="inp" style="width:92px;min-height:44px;text-align:center;padding:0 8px" type="number" inputmode="numeric" min="0" max="117" placeholder="–" data-fc="${d}" value="${sold ?? ''}" ${can ? '' : 'disabled'} aria-label="Rooms expected ${lab}"></div>`; }).join('')}</div>
+  ${dueQ.length ? `<p style="margin:12px 0 0;color:var(--muted);font-size:14px">First in line for slow days: ${dueQ.slice(0, 3).map(i => esc(i.task)).join('; ')}.</p>` : ''}
+  <p style="margin:8px 0 0;color:var(--muted);font-size:13px">Which rooms get the deep clean comes from room history, which is not switched on in this pilot yet.</p></div>
+  <h2>Not on this list</h2><div class="card" style="color:var(--muted);font-size:14px"><p style="margin:0 0 8px">Linen count in each room at checkout, and the desk linen count at each handover: already daily tasks.</p><p style="margin:0 0 8px">Deep clean and maintenance after a room was out of order for 2 or more days: waits for room history.</p><p style="margin:0">Pool water test times: the permit sets them. Confirm with Metro Health first.</p></div>
+  </div><div>
+  <h2 style="margin-top:0">Needs attention<span class="n">${att.length}</span></h2>
+  <div class="stack">${att.map(i => jobCard(i, can)).join('') || '<div class="card" style="color:var(--muted)">Nothing is due or overdue.</div>'}</div>
+  <details style="margin-top:16px"><summary class="row" style="list-style:none;cursor:pointer"><div class="tx"><b>On schedule</b><span>${rest.length} jobs, tap to open</span></div>${I('chev')}</summary><div class="stack" style="margin-top:12px">${rest.map(i => jobCard(i, can)).join('')}</div></details>
+  </div></div></div>`;
 }
 
 function vBuy(itemId) {
-  const items = S.d.buys || [], sups = S.d.suppliers || []; const can = lvlOf('rates') === 'do';
+  const items = S.d.buys || [], sups = S.d.suppliers || []; const can = lvlOf('purchases') === 'do';
   const nav = header({ back: itemId ? '#m/buy' : '#m' });
   if (itemId) {
     const it = items.find(b => b.id === itemId); if (!it) return `<div class="wrap narrow in">${nav}<h1>Purchases</h1></div>`;
@@ -256,17 +266,22 @@ function vBuy(itemId) {
     ${can && sups.length ? `<h2>Add a price</h2><form id="quoteForm" class="card"><input type="hidden" name="item" value="${it.id}"><label class="f" style="margin-top:0">Supplier</label><select class="inp" name="sup">${sups.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select>
     <label class="f">How many in the pack</label><input class="inp" name="qty" type="number" step="any" min="0.01" inputmode="decimal" required><label class="f">Pack price (USD, before tax)</label><input class="inp" name="price" type="number" step="0.01" min="0" inputmode="decimal" required><label class="f">How you get it</label><input class="inp" name="getting" placeholder="Pickup, no minimum"><div class="foot"><button class="btn pri" type="submit">Save price</button></div></form>` : (can ? '<div class="card" style="color:var(--muted);margin-top:16px">Add a supplier first.</div>' : '')}</div>`;
   }
-  const best = items.map(b => { const q = quotesFor(b.id); return { b, q }; });
+  const best = items.map(b => ({ b, q: quotesFor(b.id) }));
   const top = best.filter(x => x.q.filter(y => !y.old).length >= 2).map(x => { const f = x.q.filter(y => !y.old); const save = x.b.per_month ? (f[f.length - 1].per - f[0].per) * x.b.per_month / (x.b.per_basis || 1) : 0; return { ...x, f, save }; }).sort((a, b) => b.save - a.save)[0];
-  return `<div class="wrap narrow in">${nav}<p class="eye">Run the hotel</p><h1>Purchases</h1>
+  const supForm = `<form id="supForm" class="card"><label class="f" style="margin-top:0">Name</label><input class="inp" name="name" required><label class="f">How you get its prices</label><input class="inp" name="how" placeholder="Price sheet, receipt, product link"><label class="f">Delivery or pickup</label><input class="inp" name="getting" placeholder="Pickup, no minimum"><div class="foot"><button class="btn" type="button" data-buyform="">Cancel</button><button class="btn pri" type="submit">Add supplier</button></div></form>`;
+  const itemForm = `<form id="itemForm" class="card"><label class="f" style="margin-top:0">What you buy</label><input class="inp" name="name" placeholder="Paper napkins, 2-ply dinner, white" required><label class="f">Compare prices per</label><input class="inp" name="label" placeholder="1,000 napkins" required><label class="f">How many is that</label><input class="inp" name="basis" type="number" step="any" min="0.01" value="1" required><label class="f">You buy about, each month (optional)</label><input class="inp" name="month" type="number" step="any" min="0"><div class="foot"><button class="btn" type="button" data-buyform="">Cancel</button><button class="btn pri" type="submit">Add item</button></div></form>`;
+  return `<div class="wrap in">${nav}<p class="eye">Run the hotel</p><h1>Purchases</h1>
+  <div class="grid2"><div>
   <div class="rosa"><div class="who">${I('spark')}Rosa</div>${top ? `<p>Buy ${esc(top.b.name)} from ${esc(top.f[0].sup?.name)} at ${usd(top.f[0].per)} per ${esc(top.b.per_label)}.</p><p class="why">The lowest of ${top.f.length} prices you typed${top.save > 0.5 ? `, about ${usd(top.save)} a month less than the dearest` : ''}. Prices are before sales tax.</p>` : `<p>Type where you buy and what you buy, then the prices you see.</p><p class="why">Rosa never signs in to a supplier, places an order or spends money. She only compares what you type, and says when a price is over 7 days old.</p>`}</div>
   <h2>Your items<span class="n">${items.length}</span></h2>
   <div class="stack">${best.map(({ b, q }) => `<a class="row" href="#m/buy/${b.id}">${I('cart')}<div class="tx"><b>${esc(b.name)}</b><span>${q[0] ? `${esc(q[0].sup?.name)} · ${fmt(q[0].checked_at)}${q[0].old ? ' · old' : ''}` : 'No price typed yet'}</span></div><div style="text-align:right">${q[0] ? `<b>${usd(q[0].per)}</b><span style="display:block;color:var(--muted);font-size:12px">per ${esc(b.per_label)}</span>` : ''}</div>${I('chev')}</a>`).join('') || '<div class="card" style="color:var(--muted)">No items yet.</div>'}</div>
-  <h2>My suppliers<span class="n">${sups.length}</span></h2>
+  ${can ? (buyForm === 'item' ? `<h2>Add an item</h2>${itemForm}` : `<div class="foot"><button class="btn" data-buyform="item">${I('plus')}Add an item</button></div>`) : ''}
+  </div><div>
+  <h2 style="margin-top:0">My suppliers<span class="n">${sups.length}</span></h2>
   <div class="stack">${sups.map(x => `<div class="card"><b>${esc(x.name)}</b><span style="display:block;color:var(--muted);font-size:13px;margin-top:4px">${esc(x.how || 'You type the prices')}${x.getting ? ' · ' + esc(x.getting) : ''}</span></div>`).join('') || '<div class="card" style="color:var(--muted)">About five suppliers is plenty.</div>'}</div>
-  ${can ? `<h2>Add a supplier</h2><form id="supForm" class="card"><label class="f" style="margin-top:0">Name</label><input class="inp" name="name" required><label class="f">How you get its prices</label><input class="inp" name="how" placeholder="Price sheet, receipt, product link"><label class="f">Delivery or pickup</label><input class="inp" name="getting" placeholder="Pickup, no minimum"><div class="foot"><button class="btn pri" type="submit">Add supplier</button></div></form>
-  <h2>Add an item</h2><form id="itemForm" class="card"><label class="f" style="margin-top:0">What you buy</label><input class="inp" name="name" placeholder="Paper napkins, 2-ply dinner, white" required><label class="f">Compare prices per</label><input class="inp" name="label" placeholder="1,000 napkins" required><label class="f">How many is that</label><input class="inp" name="basis" type="number" step="any" min="0.01" value="1" required><label class="f">You buy about, each month (optional)</label><input class="inp" name="month" type="number" step="any" min="0"><div class="foot"><button class="btn pri" type="submit">Add item</button></div></form>` : ''}
-  <p class="note">Rosa only knows prices you type. No supplier sign-in and no ordering.</p></div>`;
+  ${can ? (buyForm === 'sup' ? `<h2>Add a supplier</h2>${supForm}` : `<div class="foot"><button class="btn" data-buyform="sup">${I('plus')}Add a supplier</button></div>`) : ''}
+  <p class="note">Rosa only knows prices you type. No supplier sign-in and no ordering.</p>
+  </div></div></div>`;
 }
 
 const sizeTxt = (n) => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
@@ -744,7 +759,7 @@ function render() {
     else html = vStaffHome();
   } else {
     const v = parts[1];
-    html = v === 'upkeep' ? vUpkeep() : v === 'buy' ? vBuy(parts[2]) : v === 'board' ? vBoard('#m') : v === 'team' ? vTeam() : v === 'access' ? (parts[2] === 'history' ? vAccessHistory() : vAccess()) : v === 'roles' ? vRoles() : v === 'role' ? vRole(parts[2]) : v === 'task' ? vTask(parts[2], parts[3]) : v === 'people' ? vPeople() : v === 'person' ? vPerson(parts[2]) : v === 'alerts' ? vAlerts() : v === 'settings' ? vSettings() : v === 'practice' ? vPractice() : v === 'rooms' ? vRooms() : vHome();
+    html = v === 'lastnight' ? `<div class="wrap narrow in">${header({ back: '#m' })}<h1>Last night’s entry</h1>${vNightSummary()}</div>` : v === 'tip' ? `<div class="wrap narrow in">${header({ back: '#m' })}<h1>Today’s best practice</h1>${(() => { const tip = S.tipFor(me().id); return tip ? `<div class="rosa"><div class="who">${I('light')}Knowledge corner</div><p>${esc(tip.en)}</p><p class="why">${esc(tip.why)} Source: ${esc(tip.source)}.</p></div>` : '<div class="card">No tip today.</div>'; })()}</div>` : v === 'upkeep' ? vUpkeep() : v === 'buy' ? vBuy(parts[2]) : v === 'board' ? vBoard('#m') : v === 'team' ? vTeam() : v === 'access' ? (parts[2] === 'history' ? vAccessHistory() : vAccess()) : v === 'roles' ? vRoles() : v === 'role' ? vRole(parts[2]) : v === 'task' ? vTask(parts[2], parts[3]) : v === 'people' ? vPeople() : v === 'person' ? vPerson(parts[2]) : v === 'alerts' ? vAlerts() : v === 'settings' ? vSettings() : v === 'practice' ? vPractice() : v === 'rooms' ? vRooms() : vHome();
   }
   $app.innerHTML = html;
   if (document.getElementById('sig')) initSig();
@@ -799,7 +814,9 @@ document.addEventListener('click', async (e) => {
   if (d.act === 'sos') { if (!sess.practice) { S.notify({ kind: 'sos', person_id: sess.pid, to: S.lead()?.id, why: 'Property lead' }); S.save(); } navigator.vibrate?.([300, 100, 300]);
     const o = document.createElement('div'); o.className = 'sosfull'; o.innerHTML = `${I('alert', 'lg')}<h1>${T('SOS sent', 'SOS enviado')}</h1><p>${T('Your manager is told now. If someone is hurt, call 911.', 'Su gerente ya sabe. Si alguien está herido, llame al 911.')}</p><button class="btn big" style="background:#fff;color:#8E1F22;max-width:320px">OK</button>`;
     o.querySelector('button').onclick = () => o.remove(); document.body.appendChild(o); return; }
-  if (d.ack) { S.ack(d.ack); render(); return; }
+  if (d.ack) { String(d.ack).split(',').forEach(i => S.ack(i)); render(); return; }
+  if (d.opendec) { openDec = d.opendec; render(); return; }
+  if ('buyform' in d) { buyForm = d.buyform || null; render(); return; }
   // role form helpers
   if (b.closest('[data-group]') && d.val !== undefined) { const g = b.closest('[data-group]'); if (g.hasAttribute('data-multi')) b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true'); else { [...g.children].forEach(x => x.setAttribute('aria-pressed', 'false')); b.setAttribute('aria-pressed', 'true'); } return; }
   if (d.tpl !== undefined) {
@@ -901,10 +918,11 @@ document.addEventListener('submit', async (e) => {
   if (['supForm', 'itemForm', 'quoteForm'].includes(e.target.id)) {
     e.preventDefault(); const fd = new FormData(e.target); const hid = await Cloud.hotelId(); const id = e.target.id;
     try {
+      const nm = (fd.get('name') || '').trim().toLowerCase(); if ((id === 'supForm' && (S.d.suppliers || []).some(x => x.name.trim().toLowerCase() === nm)) || (id === 'itemForm' && (S.d.buys || []).some(x => x.name.trim().toLowerCase() === nm))) { toast('That name is already in your list'); return; }
       if (id === 'supForm') await Cloud.up('suppliers', [{ hotel_id: hid, name: fd.get('name').trim(), how: fd.get('how').trim() || null, getting: fd.get('getting').trim() || null }]);
       if (id === 'itemForm') await Cloud.up('buy_items', [{ hotel_id: hid, name: fd.get('name').trim(), per_label: fd.get('label').trim(), per_basis: +fd.get('basis') || 1, per_month: fd.get('month') ? +fd.get('month') : null }]);
       if (id === 'quoteForm') await Cloud.up('price_quotes', [{ hotel_id: hid, item_id: fd.get('item'), supplier_id: fd.get('sup'), pack_qty: +fd.get('qty'), pack_price: +fd.get('price'), getting: fd.get('getting').trim() || null, entered_by: Cloud.pid }]);
-      await Cloud.pull(S); render(); toast('Saved');
+      buyForm = null; await Cloud.pull(S); render(); toast('Saved');
     } catch (x) { toast(x.message); }
     return; }
   if (e.target.id === 'extraForm') { e.preventDefault(); const fd = new FormData(e.target); const room = (fd.get('room') || '').trim(); if (!room) { toast('Enter the room number'); return; } const row = { id: crypto.randomUUID(), room_no: room, reason: fd.get('reason'), requested_at: new Date().toISOString() }; (S.d.extra ||= []).unshift(row); S.hook?.('extra', row); toast('Sent to housekeeping'); render(); return; }
