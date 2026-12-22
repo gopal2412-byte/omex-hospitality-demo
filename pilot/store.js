@@ -190,7 +190,7 @@ export class LocalStore {
     const p = this.person(pid); if (!p) return [];
     const seenBasic = new Set();
     return this.db.tasks
-      .filter(t => t.published && ((t.role_id && p.roles.includes(t.role_id)) || t.person_id === pid))
+      .filter(t => t.published && ((t.role_id && p.roles.includes(t.role_id)) || t.person_id === pid || (t.role_id && (this.db.daily || []).some(d => d.role_id === t.role_id && d.person_id === pid))))
       .filter(t => this.inWindow(t))
       .filter(t => !t.basic || (!seenBasic.has(t.title_en) && seenBasic.add(t.title_en)))
       .sort((a, b) => IMPORTANCE[a.importance].order - IMPORTANCE[b.importance].order || WHEN[a.when].order - WHEN[b.when].order);

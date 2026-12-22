@@ -132,7 +132,9 @@ function vBoard(back) {
 function vTeam() {
   const att = S.d.attendance || {}; const groups = {};
   S.d.people.filter(p => !p.owner).forEach(p => { const team = S.role(p.roles[0])?.team || 'Management'; (groups[team] ||= []).push(p); });
-  return `<div class="wrap in">${header({ back: '#m' })}<p class="eye">${S.today()}</p><h1>Team today</h1><p class="sub">Staff are marked In when they sign in. Mark someone Out if they called off.</p>
+  const drv = S.d.roles.filter(r => /shuttle|driver/i.test(r.name_en)).map(r => { const cur = (S.d.daily || []).find(d => d.role_id === r.id)?.person_id || '';
+    return `<div class="card" style="margin-bottom:16px"><b>${esc(r.name_en)}</b><span style="display:block;color:var(--muted);font-size:13px;margin:4px 0 12px">Today’s driver. The role is not tied to one person: pick who drives today. Check their licence and insurance first.</span><select class="inp" data-daily="${r.id}"><option value="">Nobody today</option>${S.d.people.map(x => `<option value="${x.id}" ${x.id === cur ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>`; }).join('');
+  return `<div class="wrap in">${header({ back: '#m' })}<p class="eye">${S.today()}</p><h1>Team today</h1><p class="sub">Staff are marked In when they sign in. Mark someone Out if they called off.</p>${drv}
   ${Object.entries(groups).map(([team, ps]) => { const inn = ps.filter(p => att[p.id] === 'in').length; const out = ps.filter(p => att[p.id] === 'out').length;
     return `<h2>${esc(team)}<span class="n">${inn} of ${ps.length} in${out ? ` · ${out} out` : ''}</span></h2>
     ${out ? `<div class="rosa" style="margin-bottom:12px"><div class="who">${I('spark')}Rosa suggests</div><p>${esc(team)} is ${out} short today.</p><p class="why">Ask off-duty staff under 40 hours first, then look at hiring if it keeps happening.</p><div class="foot" style="margin-top:12px"><a class="btn pri" href="#h">${I('users')}Open hiring</a></div></div>` : ''}
@@ -162,7 +164,8 @@ function vBefore(p) {
    <div class="row">${I('key')}<div class="tx"><b>${T('Keys from the night auditor', 'Llaves del auditor nocturno')}</b><span>${n && n.keys_needed != null ? `${n.keys_made} ${T('of', 'de')} ${n.keys_needed} ${T('made', 'hechas')}` : '—'}</span></div>${short ? `<button class="chip" data-keysdone>${T('Keys made', 'Llaves hechas')}</button>` : ''}</div>
   </div>
   ${left.length ? `<div class="rosa" style="margin-top:12px"><div class="who">${I('spark')}${T('Left from the last shift', 'Pendiente del turno anterior')}</div><p>${left.map(esc).join('<br>')}</p><p class="why">${T('Finish these first. No call to the night auditor needed.', 'Termínelos primero. No hace falta llamar.')}</p></div>` : ''}
-  <div class="grid2" style="margin-top:12px"><a class="row" href="#s/rooms">${I('bed')}<div class="tx"><b>${T('Room board', 'Tablero de cuartos')}</b><span>${T('Every room, live', 'Todos los cuartos')}</span></div>${I('chev')}</a><a class="row" href="#s/map">${I('map')}<div class="tx"><b>${T('Room map and directions', 'Mapa y direcciones')}</b><span>${T('What to tell the guest', 'Qué decir al huésped')}</span></div>${I('chev')}</a></div>`;
+  <div class="grid2" style="margin-top:12px"><a class="row" href="#s/rooms">${I('bed')}<div class="tx"><b>${T('Room board', 'Tablero de cuartos')}</b><span>${T('Every room, live', 'Todos los cuartos')}</span></div>${I('chev')}</a><a class="row" href="#s/map">${I('map')}<div class="tx"><b>${T('Room map and directions', 'Mapa y direcciones')}</b><span>${T('What to tell the guest', 'Qué decir al huésped')}</span></div>${I('chev')}</a></div>
+  <a class="row" href="#s/extra" style="margin-top:12px">${I('broom')}<div class="tx"><b>${T('Room needs an extra clean', 'Cuarto necesita limpieza extra')}</b><span>${(S.d.extra || []).length} ${T('open', 'abiertas')}</span></div>${I('chev')}</a>`;
 }
 function vImOk(p) {
   const mine = (S.d.imok || []).find(x => x.person_id === p.id); const due = nightNow() && (!mine || Date.now() - new Date(mine.at) > 30 * 60000);
@@ -189,7 +192,7 @@ function vMap() {
   const cell = (r) => { const s = slotOf(r.no); return `<button class="chip" style="grid-column:${s.col};grid-row:${s.row};min-height:44px;min-width:44px;padding:0;font-size:13px;justify-content:center;${mapSel.no === r.no ? 'background:var(--steel);color:var(--ink)' : ''}${st[r.no] === 'ooo' ? ';border-style:dashed;color:var(--muted)' : ''}" data-maproom="${r.no}">${r.no}</button>`; };
   return `<div class="wrap in">${header({ back: '#s' })}<p class="eye">${T('Front desk', 'Recepción')}</p><h1>${T('Room map', 'Mapa de cuartos')}</h1>
   <div class="chips">${[1, 2, 3, 4].map(f => `<button class="chip" aria-pressed="${mapSel.f === f}" data-mapfloor="${f}">${T('Floor', 'Piso')} ${f}</button>`).join('')}</div>
-  <div style="overflow-x:auto;margin:16px 0;padding-bottom:8px"><div style="display:grid;grid-template-columns:repeat(16,44px);grid-template-rows:repeat(5,44px);gap:4px;width:max-content">${rooms.map(cell).join('')}
+  <div style="overflow-x:auto;margin:16px 0;padding-bottom:8px"><div style="display:grid;grid-template-columns:repeat(16,44px);grid-template-rows:repeat(5,44px);gap:4px;width:max-content;margin:0 auto">${rooms.map(cell).join('')}
    <div style="grid-column:2/16;grid-row:2/5;display:flex;flex-direction:column;align-items:center;justify-content:center;border:1px dashed var(--line);border-radius:12px;color:var(--muted);font-size:13px;text-align:center">${T('Atrium', 'Atrio')}<br>${I('map')}<span>${T('Lifts in the centre', 'Elevadores al centro')} · ${mapSel.f === 1 ? T('Front desk and pool at the ends', 'Recepción y alberca en los extremos') : T('Front-desk end right, pool end left', 'Recepción a la derecha, alberca a la izquierda')}</span></div></div></div>
   ${mapSel.no ? `<div class="rosa"><div class="who">${I('map')}${T('Room', 'Cuarto')} ${mapSel.no}</div><p style="font-size:17px">${esc(directions(mapSel.no))}</p><p class="why">${T('Point to the room number on the key packet. Never say it aloud.', 'Señale el número en el sobre de la llave. No lo diga en voz alta.')}</p></div>` : `<div class="card" style="color:var(--muted)">${T('Tap a room to see what to tell the guest.', 'Toque un cuarto para ver qué decir al huésped.')}</div>`}
   <p class="note">${T('Swipe the map sideways to see every room. Sample wording until checked on site, room by room. Dashed rooms are out of order.', 'Deslice el mapa para ver todos los cuartos. Texto de ejemplo hasta revisarlo en el hotel.')}</p></div>`;
@@ -203,6 +206,44 @@ function vNightSummary() {
    <p class="hint" style="margin-top:12px">${n.out?.length ? 'Out tomorrow: ' + n.out.map(id => esc(S.person(id)?.name || '')).join(', ') + '.' : 'No one out tomorrow.'} ${n.keys_needed != null ? `Keys ${n.keys_made} of ${n.keys_needed}.` : ''} ${(n.low || []).length ? 'Low: ' + n.low.join(', ') + '.' : ''}</p>
    ${(n.extra_people?.[0]?.n || 0) > 0 ? `<div class="rosa" style="margin-top:12px"><div class="who">${I('spark')}Rosa suggests</div><p>Call in ${n.extra_people[0].n} extra housekeeper${n.extra_people[0].n > 1 ? 's' : ''} today?</p><p class="why">Overtime is checked before anyone is asked. Nothing is sent without your Yes.</p></div>` : ''}</div>` : '<div class="card" style="color:var(--muted)">The night auditor has not saved an entry yet.</div>'}`;
 }
+// ---------- start of shift: fit to work, can't come, extra clean ----------
+const FIT_V = 'fit-v1';
+let fitStep = 'main', sigDrawn = false;
+function vFit(p) {
+  const r = S.role(p.roles[0]); const es = L() === 'es';
+  const base = es ? 'Caminar y estar de pie casi todo el turno, levantar hasta 25 libras y ayudar a huéspedes y compañeros.' : 'Walking and standing most of the shift, lifting up to 25 lb, and helping guests and coworkers.';
+  const role = (es ? r?.work_text_es : r?.work_text_en) || '';
+  const wrap = (inner) => `<div class="wrap narrow in">${header({ staff: true })}${inner}</div>`;
+  if (S.d.fitToday === 'needs_help') return wrap(`<h1>${T('Your manager has been told.', 'Su gerente ya fue avisado.')}</h1><p class="sub">${T('They will contact you. No reason is needed.', 'Le contactarán. No se necesita explicar.')}</p>`);
+  if (S.d.fitToday === 'absent') return wrap(`<h1>${T('Thank you.', 'Gracias.')}</h1><p class="sub">${T('Your manager has been told you are out today.', 'Su gerente sabe que hoy no viene.')}</p>`);
+  if (fitStep === 'absent') return wrap(`<h1>${T('I can’t come to work', 'No puedo venir a trabajar')}</h1><p class="sub">${T('Choose one.', 'Elija una.')}</p>
+   <div class="stack"><button class="row" data-abs="medical">${I('shield')}<div class="tx"><b>${T('Medical', 'Médico')}</b><span>${T('Private. No diagnosis is asked.', 'Privado. No se pide diagnóstico.')}</span></div>${I('chev')}</button>
+   <form id="absForm" class="card"><b>${T('I’m not coming in', 'No voy a venir')}</b><label class="f">${T('Tell your manager in your own words', 'Dígale a su gerente con sus propias palabras')}</label><textarea class="inp" name="note" placeholder="${T('You can leave this empty', 'Puede dejarlo vacío')}"></textarea><div class="foot"><button class="btn pri" type="submit">${T('Send', 'Enviar')}</button></div></form></div>
+   <div class="foot"><button class="btn" data-fit="main">${T('Back', 'Atrás')}</button></div>`);
+  if (fitStep === 'noreason') return wrap(`<h1>${T('No reason given', 'Sin motivo')}</h1><p class="sub">${T('Your manager is told you are not coming in. You did not give a reason, and that is okay.', 'Su gerente sabe que no vendrá. No dio motivo y está bien.')}</p><div class="foot"><button class="btn pri" data-abs="not_coming_ok">${T('Yes, send', 'Sí, enviar')}</button><button class="btn" data-fit="absent">${T('Go back', 'Volver')}</button></div>`);
+  if (fitStep === 'medical') return wrap(`<h1>${T('Medical', 'Médico')}</h1><p class="sub">${T('Your manager is told only that you are out for medical reasons. No diagnosis is asked or kept.', 'Su gerente solo sabe que no viene por razones médicas. No se pide diagnóstico.')}</p><div class="foot"><button class="btn pri" data-abs="medical_ok">${T('Send', 'Enviar')}</button><button class="btn" data-fit="absent">${T('Go back', 'Volver')}</button></div>`);
+  return wrap(`<p class="eye">${S.today()}</p><h1>${T('Ready to work today?', '¿Listo para trabajar hoy?')}</h1>
+   <div class="card"><b>${T('Your work today', 'Su trabajo hoy')}</b><p style="margin:8px 0 0">${base}${role ? ' ' + esc(role) : ''}</p></div>
+   <div class="card" style="margin-top:12px"><b>${T('Safety shoes on', 'Zapatos de seguridad puestos')}</b><p style="margin:8px 0 0">${T('Closed-toe, non-slip shoes.', 'Zapatos cerrados y antiderrapantes.')}</p></div>
+   <p class="sub" style="margin-top:16px">${T('By signing you say you are ready for this work today and wearing safety shoes.', 'Al firmar dice que está listo para este trabajo hoy y lleva zapatos de seguridad.')}</p>
+   <canvas id="sig" width="600" height="160" style="width:100%;height:120px;border:1px dashed var(--line);border-radius:14px;touch-action:none;background:var(--panel)"></canvas>
+   <div class="foot"><button class="btn pri big" data-fit="agree">${I('check')}${T('I agree · sign and clock in', 'Acepto · firmar y entrar')}</button><button class="btn" data-fit="help">${T('Not today · I need help', 'Hoy no · necesito ayuda')}</button></div>
+   <button class="btn" style="margin-top:8px" data-fit="absent">${T('I can’t come to work', 'No puedo venir a trabajar')}</button>`);
+}
+function initSig() {
+  const cv = document.getElementById('sig'); if (!cv) return; sigDrawn = false; const g = cv.getContext('2d'); g.strokeStyle = '#E6E9EC'; g.lineWidth = 4; g.lineCap = 'round'; let on = false;
+  const pt = (e) => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
+  cv.addEventListener('pointerdown', (e) => { on = true; const [x, y] = pt(e); g.beginPath(); g.moveTo(x, y); cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener('pointermove', (e) => { if (!on) return; const [x, y] = pt(e); g.lineTo(x, y); g.stroke(); sigDrawn = true; });
+  cv.addEventListener('pointerup', () => { on = false; });
+}
+function vExtra() {
+  const open = S.d.extra || []; const reasons = ['guest asked', 'smell or smoke', 'allergy', 'special guest'];
+  return `<div class="wrap narrow in">${header({ back: '#s' })}<p class="eye">Front desk</p><h1>Room needs an extra clean</h1>
+  <form id="extraForm" class="card"><label class="f" style="margin-top:0">Room</label><input class="inp" name="room" inputmode="numeric" placeholder="305"><label class="f">Why</label><div class="chips">${reasons.map((x, i) => `<label class="chip"><input type="radio" name="reason" value="${x}" ${i ? '' : 'checked'}> ${x[0].toUpperCase() + x.slice(1)}</label>`).join('')}</div>
+  <p class="hint">${I('clock')}Housekeeping adds a 60-minute extra clean. The head housekeeper inspects it after.</p><div class="foot"><button class="btn pri" type="submit">Send to housekeeping</button></div></form>
+  <h2>Open requests<span class="n">${open.length}</span></h2><div class="stack">${open.map(x => `<div class="row">${I('bed')}<div class="tx"><b>Room ${esc(x.room_no)}</b><span>${esc(x.reason)}</span></div>${S.isHk(me()) || isMgr(me()) ? `<button class="chip" data-extradone="${x.id}">Done</button>` : ''}</div>`).join('') || '<div class="card" style="color:var(--muted)">None open.</div>'}</div></div>`;
+}
 const accText = (t) => { const names = Object.fromEntries([...AREAS.flatMap(g => g[1]), ...HTASKS].map(x => [x[0], x[1]])); const m = t.match(/^Turned off (.+)$/); if (m) return `${names[m[1]] || m[1]} turned off`; const k = t.match(/^(\w+): (see|do)$/); if (k) return `${names[k[1]] || k[1]} set to ${k[2] === 'do' ? 'Do' : 'See'}`; const h = t.match(/^Hiring task on: (.+)$/); return h ? `${names[h[1]] || h[1]} turned on` : t; };
 function vAccessHistory() {
   return `<div class="wrap narrow in">${header({ back: '#m/access' })}<h1>Access history</h1><p class="sub">Every change is dated and kept: who, what and when.</p>
@@ -213,6 +254,9 @@ function alertCard(a) {
   const t = S.d.tasks.find(x => x.id === a.task_id); const who = S.person(a.person_id); const to = S.person(a.to);
   const title = t ? esc(t.title_en) : 'Task';
   if (a.kind === 'sos') return `<div class="alert"><div class="who">${I('alert')}SOS</div><p>${esc(who?.name)} pressed SOS.</p><p class="why">${fmt(a.at)}. Call them now. If anyone is hurt, call 911.</p><div class="foot"><button class="btn pri" data-ack="${a.id}">I’m on it</button></div></div>`;
+  if (a.kind === 'safety') return `<div class="alert"><div class="who">${I('alert')}Safety</div><p>${esc(a.why || '')}</p><p class="why">${fmt(a.at)}. Safety alerts always reach every manager.</p>${a.ack ? '' : `<div class="foot"><button class="btn pri" data-ack="${a.id}">I’m on it</button></div>`}</div>`;
+  if (a.kind === 'needs-talk') return `<div class="alert done"><div class="who">${I('users')}Needs to talk</div><p>${esc(who?.name)} asked for help before work.</p><p class="why">${fmt(a.at)}. No reason was asked. Please contact them privately.</p>${a.ack ? '' : `<div class="foot"><button class="btn" data-ack="${a.id}">I contacted them</button></div>`}</div>`;
+  if (a.kind === 'absence') return `<div class="alert done"><div class="who">${I('users')}Out today</div><p>${esc(who?.name)}: ${a.label === 'medical' ? 'Medical (private)' : 'not coming in'}</p><p class="why">${fmt(a.at)}. Rosa checks for a protected absence before anything is written up.</p>${a.ack ? '' : `<div class="foot"><button class="btn" data-ack="${a.id}">Seen</button></div>`}</div>`;
   if (a.kind === 'ask') return `<div class="alert done"><div class="who">${I('spark')}Missing procedure</div><p>“${esc(a.q)}”</p><p class="why">${esc(who?.name)} asked Rosa and it isn’t in the hotel’s procedures yet. ${fmt(a.at)}.</p>${a.ack ? '' : `<div class="foot"><button class="btn" data-ack="${a.id}">Noted</button></div>`}</div>`;
   if (a.kind === 'offer') { const c = S.cand(a.cand_id); return `<div class="alert done"><div class="who">${I('doc')}Offer to approve</div><p>${esc(c?.name)}</p><p class="why">${esc(who?.name)} wants to make an offer. Offers always come to you.</p>${a.ack ? '' : `<div class="foot"><a class="btn pri" href="#h/cand/${a.cand_id}">Read and approve</a></div>`}</div>`; }
   const done = a.kind === 'done';
@@ -226,6 +270,7 @@ function alertCard(a) {
 
 function vAlerts() {
   return `<div class="wrap narrow in">${header({ back: '#m' })}<p class="eye">Decision Center</p><h1>Alerts</h1><p class="sub">Every alert goes to the task owner, then the backup, then the property lead.</p>
+  ${inCloud() ? `<div class="lock" style="margin-bottom:16px">${I('alert')}<div><b>Alerts show when the app is open</b><span>The server raises safety alerts by itself every minute, but a push to a closed phone is not switched on yet.</span></div></div>` : ''}
   <div class="stack">${S.d.alerts.map(alertCard).join('') || '<div class="card" style="color:var(--muted)">No alerts yet. Try a staff shift and tap “End my shift” with a task left.</div>'}</div></div>`;
 }
 
@@ -261,6 +306,7 @@ function vRole(id) {
    <label class="f">Team</label><div class="chips" data-group="team">${TEAMS.map(x => `<button type="button" class="chip" aria-pressed="${r.team === x}" data-val="${esc(x)}">${esc(x)}</button>`).join('')}</div>
    <label class="f">Icon</label><div class="chips" data-group="icon">${ICONS.map(x => `<button type="button" class="chip" aria-pressed="${r.icon === x}" data-val="${x}" aria-label="${x}">${I(x)}</button>`).join('')}</div>
    <label class="f">Shift</label><input class="inp" name="shift" placeholder="7:00 AM–3:30 PM" value="${esc(r.shift)}">
+   ${inCloud() ? `<label class="f">What the work involves (shown before clock-in)</label><textarea class="inp" name="work_text_en" placeholder="Lifting laundry bags up to 40 lb, long walks, stairs">${esc(r.work_text_en || '')}</textarea><input class="inp" style="margin-top:8px" name="work_text_es" placeholder="Español" value="${esc(r.work_text_es || '')}">` : ''}
    <label class="f">Backup if the owner doesn’t answer</label>
    <select class="inp" name="backup_person_id"><option value="">Property lead (${esc(S.lead()?.name)})</option>${S.d.people.map(p => `<option value="${p.id}" ${r.backup_person_id === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
    <div class="foot"><button class="btn pri" type="submit">${isNew ? 'Create role' : 'Save role'}</button></div>
@@ -367,6 +413,7 @@ function vPractice() {
 // ---------- staff ----------
 function vStaffHome() {
   const p = me(); const today = S.today();
+  if (inCloud() && !sess.practice && !p.owner && S.d.fitToday !== 'agreed') return vFit(p);
   if (!sess.practice && sess.tipDay !== today) { const tip = S.tipFor(p.id); if (tip) return vTip(tip); }
   const tasks = S.tasksFor(p.id);
   const doneN = tasks.filter(t => sess.practice ? sess.pdone?.includes(t.id) : S.runFor(t.id, p.id)?.status === 'done').length;
@@ -575,12 +622,14 @@ function render() {
   document.documentElement.lang = L();
   let html;
   if (!p) html = vSignIn();
+  else if (inCloud() && !sess.practice && !p.owner && S.d.fitToday !== 'agreed') html = vFit(p);
   else if (parts[0] === 'h' && canHire(p) && !sess.practice) {
     html = parts[1] === 'job' ? (parts[2] === 'new' ? vJobNew(parts[3]) : vJob(parts[2])) : parts[1] === 'cand' ? vCand(parts[2]) : parts[1] === 'add' ? vAdd() : vHire();
   }
   else if (parts[0] === 's' || !isMgr(p) || sess.practice) {
     if (parts[1] === 'rooms') html = vBoard('#s');
     else if (parts[1] === 'map') html = vMap();
+    else if (parts[1] === 'extra') html = vExtra();
     else if (parts[1] === 'night') html = vNight();
     else if (parts[1] === 'task') html = vStep(parts[2], parts[3]);
     else if (parts[1] === 'ask') html = vAsk();
@@ -591,6 +640,7 @@ function render() {
     html = v === 'board' ? vBoard('#m') : v === 'team' ? vTeam() : v === 'access' ? (parts[2] === 'history' ? vAccessHistory() : vAccess()) : v === 'roles' ? vRoles() : v === 'role' ? vRole(parts[2]) : v === 'task' ? vTask(parts[2], parts[3]) : v === 'people' ? vPeople() : v === 'person' ? vPerson(parts[2]) : v === 'alerts' ? vAlerts() : v === 'settings' ? vSettings() : v === 'practice' ? vPractice() : v === 'rooms' ? vRooms() : vHome();
   }
   $app.innerHTML = html;
+  if (document.getElementById('sig')) initSig();
   if (!h.startsWith('s/task')) window.scrollTo(0, 0);
 }
 addEventListener('hashchange', render);
@@ -600,6 +650,17 @@ document.addEventListener('click', async (e) => {
   const b = e.target.closest('button, a'); if (!b) return;
   const d = b.dataset;
   if (d.signin) { sess.pid = d.signin; sess.lang = null; sess.practice = false; saveSess(); go(isMgr(me()) ? 'm' : 's'); render(); return; }
+  if (d.fit) {
+    if (d.fit === 'agree') { if (!sigDrawn) { toast('Please sign with your finger first'); return; } const sig = document.getElementById('sig').toDataURL('image/png');
+      S.hook?.('fit', { answer: 'agreed', shoes: true, signature: sig, text_version: `${FIT_V}-${L()}`, role_id: me().roles[0], device_id: navigator.userAgent.slice(0, 60) }); S.d.fitToday = 'agreed'; S.setAttendance(sess.pid, 'in'); render(); return; }
+    if (d.fit === 'help') { S.hook?.('fit', { answer: 'needs_help', shoes: false, text_version: `${FIT_V}-${L()}`, role_id: me().roles[0], device_id: navigator.userAgent.slice(0, 60) }); S.notify({ kind: 'needs-talk', person_id: sess.pid, to: S.lead()?.id }); S.d.fitToday = 'needs_help'; render(); return; }
+    fitStep = d.fit; render(); return;
+  }
+  if (d.abs) {
+    if (d.abs === 'medical') { fitStep = 'medical'; render(); return; }
+    const kind = d.abs.startsWith('medical') ? 'medical' : 'not_coming'; S.hook?.('absence', { kind, note: window.__absNote || '' }); S.notify({ kind: 'absence', person_id: sess.pid, to: S.lead()?.id, label: kind }); S.setAttendance(sess.pid, 'out'); S.d.fitToday = 'absent'; fitStep = 'main'; window.__absNote = ''; render(); return;
+  }
+  if (d.extradone) { S.d.extra = (S.d.extra || []).filter(x => x.id !== d.extradone); S.hook?.('extradone', d.extradone); render(); toast('Marked done. The head housekeeper inspects it.'); return; }
   if (d.imok !== undefined) { S.hook?.('imok', { spot: window.__okpos ? `${window.__okpos.x}%,${window.__okpos.y}px` : '' }); (S.d.imok ||= []).unshift({ person_id: sess.pid, at: new Date().toISOString() }); window.__okpos = null; navigator.vibrate?.(80); toast('Thank you. Next check in 30 minutes.'); render(); return; }
   if (d.keysdone !== undefined) { const n = S.d.night; if (n) { n.keys_made = n.keys_needed; S.hook?.('keys', { day: n.day, keys_made: n.keys_needed }); render(); toast('Keys marked done'); } return; }
   if (d.maproom) { mapSel.no = d.maproom; render(); return; }
@@ -707,6 +768,7 @@ document.addEventListener('input', (e) => {
 
 document.addEventListener('change', (e) => {
   const el = e.target;
+  if (el.dataset.daily) { const rid = el.dataset.daily; S.d.daily = (S.d.daily || []).filter(x => x.role_id !== rid); if (el.value) S.d.daily.push({ role_id: rid, person_id: el.value }); S.hook?.('daily', { role_id: rid, person_id: el.value || null }); toast(el.value ? 'Today’s driver set' : 'Cleared'); return; }
   if (el.dataset.move) { S.moveRoom(el.dataset.move, el.value); toast(`Room ${el.dataset.move} moved`); render(); return; }
   if (el.dataset.photo && el.files?.[0]) {
     const img = new Image(); const url = URL.createObjectURL(el.files[0]);
@@ -716,6 +778,8 @@ document.addEventListener('change', (e) => {
 });
 
 document.addEventListener('submit', async (e) => {
+  if (e.target.id === 'absForm') { e.preventDefault(); const note = new FormData(e.target).get('note').trim(); window.__absNote = note; if (!note) { fitStep = 'noreason'; render(); return; } document.querySelector('[data-abs]'); S.hook?.('absence', { kind: 'not_coming', note }); S.notify({ kind: 'absence', person_id: sess.pid, to: S.lead()?.id, label: 'not_coming' }); S.setAttendance(sess.pid, 'out'); S.d.fitToday = 'absent'; fitStep = 'main'; window.__absNote = ''; render(); return; }
+  if (e.target.id === 'extraForm') { e.preventDefault(); const fd = new FormData(e.target); const room = (fd.get('room') || '').trim(); if (!room) { toast('Enter the room number'); return; } const row = { id: crypto.randomUUID(), room_no: room, reason: fd.get('reason'), requested_at: new Date().toISOString() }; (S.d.extra ||= []).unshift(row); S.hook?.('extra', row); toast('Sent to housekeeping'); render(); return; }
   if (e.target.id === 'nightForm') {
     e.preventDefault(); const fd = new FormData(e.target); const iv = (k) => fd.get(k) === '' || fd.get(k) == null ? null : Math.max(0, parseInt(fd.get(k)) || 0);
     const row = { day: bizDay(), occupied: iv('occupied'), arriving: iv('arriving'), leaving: iv('leaving'), ooo: iv('ooo'), gold_diamond: iv('gold_diamond'), keys_needed: iv('keys_needed'), keys_made: iv('keys_made'), extra_people: iv('extra') ? [{ team: 'Housekeeping', n: iv('extra') }] : [], low: nd.low, not_ready: nd.not_ready, out: nd.out, saved_at: new Date().toISOString() };
@@ -731,7 +795,7 @@ document.addEventListener('submit', async (e) => {
   const pick = (g) => { const el = f.querySelector(`[data-group="${g}"]`); if (!el) return undefined; const on = [...el.querySelectorAll('[aria-pressed=true]')].map(x => x.dataset.val); return el.hasAttribute('data-multi') ? on : on[0]; };
   if (f.id === 'roleForm') {
     const id = location.hash.split('/')[2];
-    const r = S.upsertRole({ ...(id !== 'new' ? { id } : {}), name_en: fd.get('name_en').trim(), name_es: fd.get('name_es').trim(), shift: fd.get('shift').trim(), backup_person_id: fd.get('backup_person_id') || null, team: pick('team'), icon: pick('icon') || 'users' });
+    const r = S.upsertRole({ ...(id !== 'new' ? { id } : {}), name_en: fd.get('name_en').trim(), name_es: fd.get('name_es').trim(), shift: fd.get('shift').trim(), backup_person_id: fd.get('backup_person_id') || null, ...(fd.has('work_text_en') ? { work_text_en: fd.get('work_text_en').trim(), work_text_es: (fd.get('work_text_es') || '').trim() } : {}), team: pick('team'), icon: pick('icon') || 'users' });
     toast(id === 'new' ? 'Role created with safety basics' : 'Saved'); go('m/role/' + r.id); render();
   }
   if (f.id === 'personForm') {
@@ -761,7 +825,7 @@ function startCloud() {
   };
   setInterval(async () => {
     if (document.hidden) return;
-    try { await q; const mePid = Cloud.pid; if (mePid && S.d.attendance && !S.d.attendance[mePid] && !sess.practice) S.setAttendance(mePid, 'in'); if (await Cloud.pull(S)) { const a = document.activeElement; if (!(a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) && !location.hash.startsWith('#s/task')) render(); } } catch {}
+    try { await q; const mePid = Cloud.pid; if (mePid && S.d.attendance && !S.d.attendance[mePid] && !sess.practice && S.d.me?.owner) S.setAttendance(mePid, 'in'); if (await Cloud.pull(S)) { const a = document.activeElement; if (!(a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) && !location.hash.startsWith('#s/task')) render(); } } catch {}
   }, 5000);
 }
 (async () => {

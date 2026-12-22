@@ -44,10 +44,10 @@ export const Cloud = {
   // Pull what this person may see into the store. Returns true if anything changed.
   async pull(S) {
     const today = new Date().toLocaleDateString('en-CA', { timeZone: S.db.hotel?.tz || 'America/Chicago' });
-    const [prof, hotels, roles, pr, tasks, dir, people, runs, alerts, acc, hts, hist, rms, att, nen, nou, imok, jobs, cands, drafts] = await Promise.all([
+    const [prof, hotels, roles, pr, tasks, dir, people, runs, alerts, acc, hts, hist, rms, att, nen, nou, imok, jobs, cands, drafts, fit, ecl, dly, absn] = await Promise.all([
       this.rpc('my_profile'),
       this.get('hotels?select=id,name,tz&limit=1'),
-      this.get('roles?select=id,name_en,name_es,team,icon,shift,backup_person_id,dashboard&limit=200'),
+      this.get('roles?select=id,name_en,name_es,team,icon,shift,backup_person_id,dashboard,work_text_en,work_text_es&limit=200'),
       this.get('person_roles?select=person_id,role_id&limit=2000'),
       this.get('tasks?select=id,role_id,person_id,title_en,title_es,when_slot,importance,locked_reason,target_min,owner_person_id,steps,is_basic,published,version,updated_at,window_from,window_to,days&limit=2000'),
       this.rpc('hotel_directory'),
@@ -65,6 +65,10 @@ export const Cloud = {
       this.get('jobs?select=id,data&order=created_at.desc&limit=200'),
       this.get('candidates?select=id,data&order=created_at.desc&limit=500'),
       this.get('drafts?select=id,status,data&order=created_at.desc&limit=1000'),
+      this.get(`fit_confirmations?select=answer&person_id=eq.${this.pid}&shift_date=eq.${today}&order=created_at.desc&limit=1`),
+      this.get('extra_clean?select=id,room_no,reason,requested_at,done_at&done_at=is.null&order=requested_at.desc&limit=100'),
+      this.get(`daily_roles?select=role_id,person_id&day=eq.${today}&limit=50`),
+      this.get(`absences?select=kind&person_id=eq.${this.pid}&day=eq.${today}&limit=1`),
     ]);
     this.prof = prof;
     const full = new Map(people.map(p => [p.id, p]));
@@ -82,7 +86,7 @@ export const Cloud = {
       alerts: alerts.map(a => ({ id: a.id, kind: a.kind, task_id: a.task_id, person_id: a.from_person_id, to: a.to_person_id, ...(a.detail || {}), ack: a.acked, at: a.at })),
     };
     next.night = nen[0] ? { ...nen[0], out: nou.filter(o => o.day === nen[0].day).map(o => o.person_id) } : null;
-    next.imok = imok;
+    next.imok = imok; next.fitToday = fit[0]?.answer === 'agreed' ? 'agreed' : absn[0] ? 'absent' : (fit[0]?.answer || null); next.extra = ecl; next.daily = dly;
     next.jobs = jobs.map(j => ({ ...j.data, id: j.id })); next.candidates = cands.map(x => ({ ...x.data, id: x.id })); next.drafts = drafts.map(x => ({ ...x.data, id: x.id, status: x.status }));
     this._hs = new Map([...next.jobs, ...next.candidates, ...next.drafts].map(o => [o.id, JSON.stringify(o)]));
     next.attendance = Object.fromEntries(att.map(a => [a.person_id, a.status]));
@@ -100,7 +104,7 @@ export const Cloud = {
   async push(S, kind, row, extra) {
     const hid = (await this.hotelId());
     if (kind === 'role') {
-      await this.up('roles', [{ id: row.id, hotel_id: hid, name_en: row.name_en, name_es: row.name_es || null, team: row.team || null, icon: row.icon || null, shift: row.shift || null, backup_person_id: row.backup_person_id || null, dashboard: !!row.dashboard }]);
+      await this.up('roles', [{ id: row.id, hotel_id: hid, name_en: row.name_en, name_es: row.name_es || null, team: row.team || null, icon: row.icon || null, shift: row.shift || null, backup_person_id: row.backup_person_id || null, dashboard: !!row.dashboard, work_text_en: row.work_text_en || null, work_text_es: row.work_text_es || null }]);
       if (extra?.created) await this.up('tasks', S.db.tasks.filter(t => t.role_id === row.id).map(t => taskRow(t, hid)));
     } else if (kind === 'task') await this.up('tasks', [taskRow(row, hid)]);
     else if (kind === 'deltask') await this.del('tasks', 'id=eq.' + row);
@@ -110,7 +114,7 @@ export const Cloud = {
       await this.del('person_roles', 'person_id=eq.' + row.id);
       if (row.roles?.length) await this.up('person_roles', row.roles.map(r => ({ person_id: row.id, role_id: r })));
     } else if (kind === 'run') await this.up('task_runs', [{ id: row.id, hotel_id: hid, task_id: row.task_id, person_id: row.person_id, run_date: isoDate(row.date, S.db.hotel.tz), status: row.status, proof: row.proof || null, at: row.at }], 'task_id,person_id,run_date');
-    else if (kind === 'alert') await this.up('alerts', [{ id: row.id, hotel_id: hid, kind: row.kind, task_id: row.task_id || null, from_person_id: row.person_id || null, to_person_id: row.to || null, detail: { why: row.why, chain: row.chain }, acked: !!row.ack, at: row.at }]);
+    else if (kind === 'alert') await this.req('/rest/v1/alerts', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify([{ id: row.id, hotel_id: hid, kind: row.kind, task_id: row.task_id || null, from_person_id: row.person_id || null, to_person_id: row.to || null, detail: { why: row.why, chain: row.chain, label: row.label }, acked: !!row.ack, at: row.at }]) });
     else if (kind === 'access') { if (row.level) await this.up('person_access', [{ person_id: row.pid, area: row.area, level: row.level }], 'person_id,area'); else await this.del('person_access', `person_id=eq.${row.pid}&area=eq.${row.area}`); }
     else if (kind === 'htask') { if (row.on) await this.up('person_hiring_tasks', [{ person_id: row.pid, task: row.task }], 'person_id,task'); else await this.del('person_hiring_tasks', `person_id=eq.${row.pid}&task=eq.${row.task}`); }
     else if (kind === 'gm') await this.rpc('apply_gm_default', { p_person: row });
@@ -138,6 +142,11 @@ export const Cloud = {
       const live = new Set([...S.db.jobs, ...S.db.candidates, ...S.db.drafts].map(o => o.id)); const gone = [...this._hs.keys()].filter(k => !live.has(k));
       if (gone.length) { for (const tb of ['drafts', 'candidates', 'jobs']) await this.del(tb, `id=in.(${gone.join(',')})`); gone.forEach(k => this._hs.delete(k)); }
     }
+    else if (kind === 'fit') await this.up('fit_confirmations', [{ hotel_id: hid, person_id: this.pid, role_id: row.role_id || null, shift_date: isoDate(S.today()), answer: row.answer, text_version: row.text_version, shoes_confirmed: !!row.shoes, signature: row.signature || null, device_id: row.device_id }]);
+    else if (kind === 'absence') await this.up('absences', [{ hotel_id: hid, person_id: this.pid, day: isoDate(S.today()), kind: row.kind, note: row.note || null }]);
+    else if (kind === 'extra') await this.up('extra_clean', [{ id: row.id, hotel_id: hid, room_no: row.room_no, reason: row.reason, requested_by: this.pid }]);
+    else if (kind === 'extradone') await this.req('/rest/v1/extra_clean?id=eq.' + row, { method: 'PATCH', body: JSON.stringify({ done_at: new Date().toISOString() }) });
+    else if (kind === 'daily') { await this.del('daily_roles', `day=eq.${isoDate(S.today())}&role_id=eq.${row.role_id}`); if (row.person_id) await this.up('daily_roles', [{ hotel_id: hid, day: isoDate(S.today()), role_id: row.role_id, person_id: row.person_id }]); }
     else if (kind === 'ack') await this.req('/rest/v1/alerts?id=eq.' + row, { method: 'PATCH', body: JSON.stringify({ acked: true }) });
   },
 
