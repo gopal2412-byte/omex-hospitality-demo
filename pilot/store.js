@@ -204,7 +204,7 @@ export class LocalStore {
   routeChain(t) {
     const chain = [];
     if (t.owner_person_id) chain.push({ who: t.owner_person_id, why: 'Task owner', after: 0 });
-    const r = t.role_id && this.role(t.role_id);
+    const r = t.role_id ? this.role(t.role_id) : this.role(this.person(t.person_id)?.roles[0]);
     if (r && r.backup_person_id && !chain.some(c => c.who === r.backup_person_id)) chain.push({ who: r.backup_person_id, why: 'Backup', after: chain.length ? 15 : 0 });
     const lead = this.lead();
     if (lead && !chain.some(c => c.who === lead.id)) chain.push({ who: lead.id, why: 'Property lead', after: chain.length ? 30 : 0 });

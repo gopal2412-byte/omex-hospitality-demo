@@ -138,13 +138,13 @@ function vRole(id) {
   ${isNew ? '' : `
   <div class="card" style="margin-top:16px"><b>${Math.floor(load.minutes / 60)} h ${load.minutes % 60} min of task time in an 8 h shift</b><div class="meter ${pct > 85 ? 'over' : ''}"><i style="width:${pct}%"></i></div>
    <p class="hint">${pct > 85 ? I('alert') + 'Rosa: this is more than 85% of the shift. Move something to Normal or another role.' : I('check') + 'Fits the shift.'}${load.crit > 5 ? ' Rosa: more than 5 Critical tasks. Keep Critical for what truly can’t wait.' : ''}</p></div>
-  ${['crit', 'high', 'norm'].map(k => { const g = tasks.filter(t => t.importance === k); return `<h2>${lvl(k)}<span class="n">${g.length} tasks</span></h2><div class="stack">${g.map(t => `<a class="row ${k === 'crit' ? 'crit' : ''}" href="#m/task/${t.id}"><div class="tx"><b>${esc(t.title_en)}</b><span>${esc(WHEN[t.when].en)}${t.target_min ? ` · ${t.target_min} min` : ''} · ${t.steps.length} step${t.steps.length === 1 ? '' : 's'}${t.locked ? ` · Locked: ${esc(t.locked)}` : ''}${t.owner_person_id ? ` · Owner: ${esc(S.person(t.owner_person_id)?.name)}` : ''}</span></div>${I('chev')}</a>`).join('') || `<div class="card" style="color:var(--muted);font-size:15px">None</div>`}</div>`; }).join('')}
+  ${['crit', 'high', 'norm'].map(k => { const g = tasks.filter(t => t.importance === k); return `<h2>${lvl(k)}<span class="n">${g.length} task${g.length === 1 ? '' : 's'}</span></h2><div class="stack">${g.map(t => `<a class="row ${k === 'crit' ? 'crit' : ''}" href="#m/task/${t.id}"><div class="tx"><b>${esc(t.title_en)}</b><span>${esc(WHEN[t.when].en)}${t.target_min ? ` · ${t.target_min} min` : ''} · ${t.steps.length} step${t.steps.length === 1 ? '' : 's'}${t.locked ? ` · Locked: ${esc(t.locked)}` : ''}${t.owner_person_id ? ` · Owner: ${esc(S.person(t.owner_person_id)?.name)}` : ''}</span></div>${I('chev')}</a>`).join('') || `<div class="card" style="color:var(--muted);font-size:15px">None</div>`}</div>`; }).join('')}
   <a class="row new" style="margin-top:16px" href="#m/task/new/${r.id}">${I('plus')}<div class="tx"><b>Add a task</b><span>Steps, proof and how important it is</span></div></a>
   <div class="foot"><button class="btn" data-copyrole="${r.id}">${I('doc')}Make your own copy</button><button class="btn red" data-delrole="${r.id}">Delete role</button></div>`}
   </div>`;
 }
 
-function blankTask(roleId) { return { role_id: roleId, person_id: null, title_en: '', title_es: '', when: 'start', importance: 'high', target_min: 10, owner_person_id: null, steps: [{ id: 's_' + Date.now(), type: 'tick', label_en: '', label_es: '' }], published: true }; }
+function blankTask(target) { const one = (target || '').startsWith('@'); return { role_id: one ? null : target, person_id: one ? target.slice(1) : null, title_en: '', title_es: '', when: 'start', importance: 'high', target_min: 10, owner_person_id: null, steps: [{ id: 's_' + Date.now(), type: 'tick', label_en: '', label_es: '' }], published: true }; }
 let draft = null;
 
 function vTask(id, roleId) {
@@ -153,9 +153,17 @@ function vTask(id, roleId) {
     if (!base) return vRoles();
     draft = JSON.parse(JSON.stringify(base)); draft._for = id + (roleId || '');
   }
-  const t = draft; const r = S.role(t.role_id);
+  const t = draft; const r = S.role(t.role_id); const who = t.person_id ? S.person(t.person_id) : null;
   const lock = t.basic ? 'Safety basics' : lockFor(t.title_en + ' ' + t.steps.map(s => s.label_en).join(' '));
-  return `<div class="wrap narrow in">${header({ back: r ? '#m/role/' + r.id : '#m/roles' })}<p class="eye">${esc(r?.name_en || '')} · ${id === 'new' ? 'New task' : 'Task'}</p><h1>${id === 'new' ? 'Add a task' : esc(t.title_en || 'Task')}</h1><p class="sub">Pictures first, very few words. One step per screen for staff.</p>
+  const homeRole = r || S.role(t._role) || S.role(who?.roles[0]);
+  const back = who ? '#m/person/' + who.id : (r ? '#m/role/' + r.id : '#m/roles');
+  const holders = r ? S.d.people.filter(p => p.roles.includes(r.id)) : [];
+  return `<div class="wrap narrow in">${header({ back })}<p class="eye">${esc(who ? who.name : (r?.name_en || ''))} · ${id === 'new' ? 'New task' : 'Task'}</p><h1>${id === 'new' ? 'Add a task' : esc(t.title_en || 'Task')}</h1><p class="sub">Pictures first, very few words. One step per screen for staff.</p>
+  ${t.basic ? '' : `<div class="card" style="margin-bottom:16px"><label class="f" style="margin-top:0">Who gets it</label>
+   <div class="chips"><button class="chip" aria-pressed="${!who}" data-who="role">${I('users')}Whole role${homeRole ? ': ' + esc(homeRole.name_en) : ''}</button><button class="chip" aria-pressed="${!!who}" data-who="one">${I('people')}One person</button></div>
+   ${who ? `<select class="inp" style="margin-top:8px" data-f="person_id" aria-label="Person">${S.d.people.map(p => `<option value="${p.id}" ${p.id === t.person_id ? 'selected' : ''}>${esc(p.name)}${p.roles.length ? ' · ' + esc(S.role(p.roles[0])?.name_en || '') : ''}</option>`).join('')}</select>
+   <p class="hint">${I('eye')}Only ${esc(who.name)} sees this task, in their own wizard. Others on the same role don’t.</p>`
+   : `<p class="hint">${I('users')}${homeRole ? `Everyone with ${esc(homeRole.name_en)}${holders.length ? ` (${holders.map(p => esc(p.name)).join(', ')})` : ''} gets it in their wizard.` : 'Pick a role first.'}</p>`}</div>`}
   <div class="card">
    <label class="f" style="margin-top:0">Task</label>
    <div class="two"><input class="inp" data-f="title_en" placeholder="English" value="${esc(t.title_en)}" ${t.basic ? 'disabled' : ''}><input class="inp" data-f="title_es" placeholder="Español" value="${esc(t.title_es)}" ${t.basic ? 'disabled' : ''}></div>
@@ -196,7 +204,12 @@ function vPerson(id) {
    <label class="f">Property lead</label><div class="chips" data-group="lead">${[['1', 'Yes, runs the property'], ['', 'No']].map(([k, n]) => `<button type="button" class="chip" aria-pressed="${!!p.lead === !!k}" data-val="${k}">${n}</button>`).join('')}</div>
    <p class="hint">${I('send')}Anything with no owner goes to the property lead. At a one-person property, that is everything.</p>
    <div class="foot"><button class="btn pri" type="submit">Save</button></div>
-  </form></div>`;
+  </form>
+  ${id === 'new' ? '' : (() => { const own = S.d.tasks.filter(t => t.person_id === p.id).sort((a, b) => IMPORTANCE[a.importance].order - IMPORTANCE[b.importance].order);
+    const fromRoles = S.tasksFor(p.id).filter(t => t.person_id !== p.id).length;
+    return `<h2>Just for ${esc(p.name)}<span class="n">${own.length} task${own.length === 1 ? '' : 's'}</span></h2>
+    <div class="stack">${own.map(t => `<a class="row ${t.importance === 'crit' ? 'crit' : ''}" href="#m/task/${t.id}"><div class="tx"><b>${esc(t.title_en)}</b><span>${esc(IMPORTANCE[t.importance].en)} · ${esc(WHEN[t.when].en)}${t.target_min ? ` · ${t.target_min} min` : ''}${t.locked ? ` · Locked: ${esc(t.locked)}` : ''}</span></div>${I('chev')}</a>`).join('') || `<div class="card" style="color:var(--muted);font-size:15px">None yet. ${esc(p.name)} gets ${fromRoles} task${fromRoles === 1 ? '' : 's'} from their roles.</div>`}
+    <a class="row new" href="#m/task/new/@${p.id}">${I('plus')}<div class="tx"><b>Add a task for ${esc(p.name)}</b><span>Only ${esc(p.name)} sees it. Shows in their wizard at once</span></div></a></div>`; })()}</div>`;
 }
 
 function vSettings() {
@@ -234,7 +247,7 @@ function vStaffHome() {
   ${p.roles.includes('r_hr') && !sess.practice ? `<a class="row" href="#h" style="margin-top:16px">${I('users')}<div class="tx"><b>${T('Hiring', 'Contratación')}</b><span>${S.d.drafts.filter(d => d.status === 'waiting' && d.approver === p.id).length} ${T('to approve', 'por aprobar')} · ${S.d.candidates.filter(c => !['hired', 'not-now'].includes(c.stage)).length} ${T('active', 'activos')}</span></div>${I('chev')}</a>` : ''}
   ${['crit', 'high', 'norm'].map(k => { const g = tasks.filter(t => t.importance === k); if (!g.length) return '';
     return `<h2>${lvl(k)}</h2><div class="stack">${g.map(t => { const run = sess.practice ? (sess.pdone?.includes(t.id) ? { status: 'done' } : null) : S.runFor(t.id, p.id);
-      return `<button class="row ${k === 'crit' ? 'crit' : ''} ${run?.status === 'done' ? 'done' : ''}" data-start="${t.id}">${I(run?.status === 'done' ? 'check' : (S.role(t.role_id)?.icon || 'list'))}<div class="tx"><b>${esc(tt(t, 'title'))}</b><span>${esc(WHEN[t.when][L()])}${t.target_min ? ` · ${t.target_min} min` : ''}</span></div>${I('chev')}</button>`; }).join('')}</div>`; }).join('')}
+      return `<button class="row ${k === 'crit' ? 'crit' : ''} ${run?.status === 'done' ? 'done' : ''}" data-start="${t.id}">${I(run?.status === 'done' ? 'check' : (S.role(t.role_id)?.icon || 'list'))}<div class="tx"><b>${esc(tt(t, 'title'))}</b><span>${esc(WHEN[t.when][L()])}${t.target_min ? ` · ${t.target_min} min` : ''}${t.person_id ? ` · ${T('Just for you', 'Solo para usted')}` : ''}</span></div>${I('chev')}</button>`; }).join('')}</div>`; }).join('')}
   <div class="foot"><button class="btn" data-act="endshift">${T('End my shift', 'Terminar mi turno')}</button><button class="btn" data-act="signout">${T('Not ', 'No soy ')}${esc(p.name)}?</button></div>
   ${sess.practice ? `<p class="note">${T('Practice mode: nothing is saved.', 'Modo práctica: no se guarda nada.')} <a href="#m" data-act="endpractice" style="color:inherit">Back to manager view</a></p>` : ''}
   </div>`;
@@ -462,15 +475,20 @@ document.addEventListener('click', async (e) => {
     toast(`${t[0]} added with ${t[4].length + 2} tasks`); go('m/role/' + r.id); return; }
   if (d.delrole) { if (b.dataset.sure) { S.deleteRole(d.delrole); toast('Role deleted'); go('m/roles'); } else { b.dataset.sure = 1; b.textContent = 'Tap again to delete'; } return; }
   // task editor
+  if (d.who) {
+    if (d.who === 'one' && !draft.person_id) { draft._role = draft.role_id || draft._role; const first = S.d.people.find(p => p.roles.includes(draft._role)) || S.d.people[0]; draft.person_id = first?.id || null; draft.role_id = null; }
+    if (d.who === 'role' && draft.person_id) { draft.role_id = draft._role || S.person(draft.person_id)?.roles[0] || null; draft.person_id = null; }
+    render(); return; }
   if (d.set) { draft[d.set] = d.set === 'target_min' ? +d.val : d.val; render(); return; }
   if ('addstep' in d) { draft.steps.push({ id: 's_' + Date.now(), type: 'tick', label_en: '', label_es: '' }); render(); return; }
   if (d.delstep !== undefined) { draft.steps.splice(+d.delstep, 1); render(); return; }
   if ('savetask' in d) {
     if (!draft.title_en.trim()) { toast('Give the task a name'); return; }
     draft.steps.forEach(s => { if (!s.label_en) s.label_en = draft.title_en; });
-    const t = { ...draft }; delete t._for; S.upsertTask(t); const rid = t.role_id; draft = null;
-    toast(t.locked ? `Published. Locked at Critical: ${t.locked}` : 'Published to staff'); go('m/role/' + rid); return; }
-  if (d.deltask) { if (b.dataset.sure) { const rid = draft.role_id; S.deleteTask(d.deltask); draft = null; toast('Task deleted'); go('m/role/' + rid); } else { b.dataset.sure = 1; b.textContent = 'Tap again'; } return; }
+    if (draft.person_id === '' || (draft.person_id === null && !draft.role_id)) { toast('Choose a role or a person'); return; }
+    const t = { ...draft }; delete t._for; delete t._role; S.upsertTask(t); const dest = t.person_id ? 'm/person/' + t.person_id : 'm/role/' + t.role_id; draft = null;
+    toast(t.locked ? `Published. Locked at Critical: ${t.locked}` : (t.person_id ? `Published to ${S.person(t.person_id)?.name}` : 'Published to the whole role')); go(dest); return; }
+  if (d.deltask) { if (b.dataset.sure) { const dest = draft.person_id ? 'm/person/' + draft.person_id : 'm/role/' + draft.role_id; S.deleteTask(d.deltask); draft = null; toast('Task deleted'); go(dest); } else { b.dataset.sure = 1; b.textContent = 'Tap again'; } return; }
   // practice
   if (d.practice) { sess.mgr = sess.pid; sess.pid = d.practice; sess.practice = true; sess.pdone = []; sess.lang = null; saveSess(); go('s'); render(); return; }
   if (d.act === 'endpractice') { e.preventDefault(); sess.pid = sess.mgr; sess.practice = false; saveSess(); go('m'); render(); return; }
