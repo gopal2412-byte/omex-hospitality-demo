@@ -44,9 +44,9 @@ export const Cloud = {
   // Pull what this person may see into the store. Returns true if anything changed.
   async pull(S) {
     const today = new Date().toLocaleDateString('en-CA', { timeZone: S.db.hotel?.tz || 'America/Chicago' });
-    const [prof, hotels, roles, pr, tasks, dir, people, runs, alerts, acc, hts, hist, rms, att, nen, nou, imok, jobs, cands, drafts, fit, ecl, dly, absn] = await Promise.all([
+    const [prof, hotels, roles, pr, tasks, dir, people, runs, alerts, acc, hts, hist, rms, att, nen, nou, imok, jobs, cands, drafts, fit, ecl, dly, rpt, absn] = await Promise.all([
       this.rpc('my_profile'),
-      this.get('hotels?select=id,name,tz&limit=1'),
+      this.get('hotels?select=id,name,tz,hours,bar_open&limit=1'),
       this.get('roles?select=id,name_en,name_es,team,icon,shift,backup_person_id,dashboard,work_text_en,work_text_es&limit=200'),
       this.get('person_roles?select=person_id,role_id&limit=2000'),
       this.get('tasks?select=id,role_id,person_id,title_en,title_es,when_slot,importance,locked_reason,target_min,owner_person_id,steps,is_basic,published,version,updated_at,window_from,window_to,days&limit=2000'),
@@ -68,13 +68,15 @@ export const Cloud = {
       this.get(`fit_confirmations?select=answer&person_id=eq.${this.pid}&shift_date=eq.${today}&order=created_at.desc&limit=1`),
       this.get('extra_clean?select=id,room_no,reason,requested_at,done_at&done_at=is.null&order=requested_at.desc&limit=100'),
       this.get(`daily_roles?select=role_id,person_id&day=eq.${today}&limit=50`),
+      this.get(`report_files?select=id,filename,mime,size_bytes,status,uploaded_at,source&day=eq.${bizDay(S.db.hotel?.tz)}&order=uploaded_at.desc&limit=50`),
       this.get(`absences?select=kind,note&person_id=eq.${this.pid}&day=eq.${today}&limit=1`),
     ]);
     this.prof = prof;
     const full = new Map(people.map(p => [p.id, p]));
     const byPerson = {}; pr.forEach(x => (byPerson[x.person_id] ||= []).push(x.role_id));
     const next = {
-      hotel: { ...(S.db.hotel || {}), name: hotels[0]?.name || 'Hotel', tz: hotels[0]?.tz || 'America/Chicago' },
+      hotel: { ...(S.db.hotel || {}), name: hotels[0]?.name || 'Hotel', tz: hotels[0]?.tz || 'America/Chicago', hours: hotels[0]?.hours, bar_open: !!hotels[0]?.bar_open },
+      reports: rpt,
       roles: roles.map(r => ({ ...r, backup_person_id: r.backup_person_id || '' })),
       people: dir.map(d => ({ id: d.id, name: d.name, lang: full.get(d.id)?.lang || d.lang, lead: d.is_lead, owner: !!full.get(d.id)?.is_owner, roles: byPerson[d.id] || [], pin: '', })),
       me: { owner: !!prof.owner, access: prof.access || {}, hiring_tasks: prof.hiring_tasks || [] },
@@ -160,10 +162,18 @@ export const Cloud = {
     const j = sub.toJSON(); const hid = await this.hotelId();
     await this.up('push_subscriptions', [{ endpoint: j.endpoint, person_id: this.pid, hotel_id: hid, p256dh: j.keys.p256dh, auth: j.keys.auth }], 'endpoint');
   },
+  async upload(S, file, source = 'upload') {
+    const hid = await this.hotelId(); const day = bizDay(S.db.hotel?.tz); const safe = file.name.replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 80); const path = `${hid}/${day}/${crypto.randomUUID()}-${safe}`;
+    const send = () => fetch(`${URL_}/storage/v1/object/night-reports/${path}`, { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + this.tok.access_token, 'Content-Type': file.type || 'application/octet-stream' }, body: file });
+    let r = await send(); if (r.status === 401) { await this.refresh(); r = await send(); }
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.message || 'Upload failed'); }
+    await this.up('report_files', [{ hotel_id: hid, day, filename: file.name, path, mime: file.type || null, size_bytes: file.size, source, uploaded_by: this.pid }]);
+  },
   _hid: null,
   async hotelId() { if (!this._hid) this._hid = (await this.get('hotels?select=id&limit=1'))[0].id; return this._hid; },
 };
 
+const bizDay = (tz) => new Date(Date.now() - 7 * 3600e3).toLocaleDateString('en-CA', { timeZone: tz || 'America/Chicago' });
 const VAPID_PUBLIC = 'BGJ5KPGkKMqW57iiJ2t9JZmmO1BsFRz5Jo3kRBIYrUHIVO3ZmjiJM5Yxh2S_Rt8P8bzlByL48u5ul9nlkgj5sQ0';
 const b64 = (s) => { const p = '='.repeat((4 - s.length % 4) % 4); const r = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...r].map(ch => ch.charCodeAt(0))); };
 const taskRow = (t, hid) => ({ id: t.id, hotel_id: hid, role_id: t.role_id || null, person_id: t.person_id || null, title_en: t.title_en, title_es: t.title_es || null, when_slot: t.when, importance: t.importance, target_min: +t.target_min || 0, owner_person_id: t.owner_person_id || null, steps: t.steps || [], is_basic: !!t.basic, published: t.published !== false, window_from: t.window_from ?? null, window_to: t.window_to ?? null, days: t.days && t.days.length ? t.days : null });

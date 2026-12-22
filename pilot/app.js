@@ -94,6 +94,7 @@ function vHome() {
     ${inCloud() && S.d.me?.owner ? `<a class="row" href="#m/access">${I('lock')}<div class="tx"><b>Access</b><span>Choose what each manager sees and does</span></div>${I('chev')}</a>` : ''}
     ${canSee('today') ? `<a class="row" href="#m/roles">${I('list')}<div class="tx"><b>Roles and tasks</b><span>Add any role, its tasks and how important each one is</span></div>${I('chev')}</a>` : ''}
     ${canSee('hiring') ? `<a class="row" href="#h">${I('users')}<div class="tx"><b>Hiring</b><span>Owner: ${esc(S.hiringOwner().name)} · ${S.d.candidates.filter(c => !['hired', 'not-now'].includes(c.stage)).length} active</span></div>${I('chev')}</a>` : ''}
+    ${inCloud() && canSee('today') ? `<a class="row" href="#s/reports">${I('send')}<div class="tx"><b>Night reports</b><span>${(S.d.reports || []).length} file${(S.d.reports || []).length === 1 ? '' : 's'} received for tonight</span></div>${I('chev')}</a>` : ''}
     <a class="row" href="#m/team">${I('users')}<div class="tx"><b>Team today</b><span>Who is in, who is out, and whether you need extra people</span></div>${I('chev')}</a>
     <a class="row" href="#m/board">${I('bed')}<div class="tx"><b>Room board</b><span>Every room live: clean, dirty, out of order</span></div>${I('chev')}</a>
     <a class="row" href="#m/rooms">${I('bed')}<div class="tx"><b>Rooms today</b><span>Rosa splits rooms by floor and workload, with ready times</span></div>${I('chev')}</a>
@@ -174,7 +175,8 @@ function vImOk(p) {
   window.__okpos ||= { x: Math.floor(Math.random() * 40), y: Math.floor(Math.random() * 60) };
   return `<h2>${I('shield')}${T('I’m OK check', 'Revisión “Estoy bien”')}<span class="n">${mine ? ago(mine.at) : '—'}</span></h2>
   ${due ? `<div class="card" style="height:150px;position:relative;overflow:hidden"><button class="btn pri imok" data-imok style="position:absolute;left:${window.__okpos.x}%;top:${window.__okpos.y}px;width:56%">${I('check')}I’m OK</button></div><p class="note" style="margin-top:8px">${T('Tap every 30 minutes, 11 PM to 7 AM. The button moves each time. If you miss it, your manager calls you.', 'Toque cada 30 minutos. El botón cambia de lugar.')}</p>` : `<div class="card" style="color:var(--muted)">${nightNow() ? T('Next check in 30 minutes from your last one.', 'La próxima revisión en 30 minutos.') : T('Runs 11 PM to 7 AM.', 'De 11 PM a 7 AM.')}</div>`}
-  <a class="row" href="#s/night" style="margin-top:12px">${I('doc')}<div class="tx"><b>Night entry</b><span>Tonight’s numbers, keys and what is not ready</span></div>${I('chev')}</a>`;
+  <a class="row" href="#s/night" style="margin-top:12px">${I('doc')}<div class="tx"><b>Night entry</b><span>Tonight’s numbers, keys and what is not ready</span></div>${I('chev')}</a>
+  <a class="row" href="#s/reports" style="margin-top:12px">${I('send')}<div class="tx"><b>Send tonight’s reports</b><span>Excel, PDF or photos, several at once</span></div>${I('chev')}</a>`;
 }
 function vNight() {
   const p = me(); const prev = S.d.night || {};
@@ -188,6 +190,19 @@ function vNight() {
   <div class="card"><label class="f" style="margin-top:0">Rooms not ready</label>${nd.not_ready.map((x, i) => `<div class="line"><div class="tx"><b>Room ${esc(x.room)}</b><span>${esc(x.why)}</span></div><button type="button" class="chip" data-nrdel="${i}">Remove</button></div>`).join('')}
    <div class="two" style="margin-top:8px"><input class="inp" name="nr_room" placeholder="Room" inputmode="numeric"><input class="inp" name="nr_why" placeholder="What is wrong"></div><button type="button" class="btn" style="margin-top:8px" data-nradd>${I('plus')}Add room</button></div>
   <div class="foot"><button class="btn pri" type="submit">Save tonight’s update</button></div></form></div>`;
+}
+const sizeTxt = (n) => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+const kindTxt = (m, f) => /pdf/.test(m || '') ? 'PDF' : /sheet|excel|csv/.test(m || '') || /\.(xlsx?|csv)$/i.test(f) ? 'Excel or CSV' : /image/.test(m || '') ? 'Photo or screenshot' : 'File';
+function vReports() {
+  const files = S.d.reports || []; const busy = window.__uploading;
+  return `<div class="wrap narrow in">${header({ back: isMgr(me()) ? '#m' : '#s' })}<p class="eye">${S.today()}</p><h1>Send tonight’s reports</h1>
+  <div class="rosa"><div class="who">${I('spark')}Rosa</div><p>Send what you already have. Excel sheets, PDFs and screenshots all work, as many as you like.</p><p class="why">Rosa reading the files is switched off for now. The files are kept privately for the manager, and you type tonight’s numbers in the night entry.</p></div>
+  <label class="card" style="display:block;margin-top:16px;text-align:center;border-style:dashed"><b>Tap to choose files</b><span style="display:block;color:var(--muted);font-size:13px;margin-top:4px">Excel, PDF, photo or screenshot · several at once</span><input type="file" id="reportFiles" multiple accept=".xlsx,.xls,.csv,.pdf,image/*" style="position:absolute;opacity:0;width:1px;height:1px"></label>
+  <div class="grid2" style="margin-top:12px"><label class="row">${I('camera')}<div class="tx"><b>Take a photo</b><span>From my phone</span></div><input type="file" id="reportPhoto" accept="image/*" capture="environment" style="position:absolute;opacity:0;width:1px;height:1px"></label><a class="row" href="#s/night">${I('doc')}<div class="tx"><b>Type it instead</b><span>Night entry</span></div>${I('chev')}</a></div>
+  <div class="lock" style="margin-top:16px">${I('lock')}<div><b>Send the summary version, with no guest list</b><span>Do not send card numbers. Files are private to this hotel’s night desk and management.</span></div></div>
+  <h2>Received<span class="n">${busy ? 'Sending…' : files.length + ' file' + (files.length === 1 ? '' : 's')}</span></h2>
+  <div class="stack">${files.map(f => `<div class="row">${I('doc')}<div class="tx"><b>${esc(f.filename)}</b><span>${kindTxt(f.mime, f.filename)} · ${sizeTxt(f.size_bytes || 0)} · received ${ago(f.uploaded_at)}</span></div><span class="chip" style="min-height:36px">Received</span></div>`).join('') || '<div class="card" style="color:var(--muted)">Nothing sent yet tonight.</div>'}</div>
+  <p class="note">Sending from WhatsApp’s Share menu is not set up yet.</p></div>`;
 }
 function vMap() {
   const rooms = roomNumbers().filter(r => r.floor === mapSel.f); const st = Object.fromEntries(S.d.rooms.map(r => [r.no, rstat(r)]));
@@ -334,6 +349,7 @@ function blankTask(target) { const one = (target || '').startsWith('@'); return 
 let draft = null;
 
 const WINDOWS = [['Any time', null, null], ['Day 9 AM–5 PM', 540, 1020], ['Morning 7 AM–3 PM', 420, 900], ['Afternoon 3–11 PM', 900, 1380], ['Night 11 PM–7 AM', 1380, 420]];
+const barTask = (t) => !S.d.hotel.bar_open && /\b(bar|bartend\w*|liquor|alcohol|cocktails?|wine|beer)\b/i.test((t.title_en || '') + ' ' + (S.role(t.role_id)?.name_en || ''));
 const callOutside = (t) => /\b(call|calls|calling|marketing|sales)\b/i.test(t.title_en || '') && (t.window_from == null || t.window_to == null || t.window_from < 540 || t.window_to > 1020 || t.window_from > t.window_to);
 function vTask(id, roleId) {
   if (!draft || draft._for !== (id + (roleId || ''))) {
@@ -360,6 +376,7 @@ function vTask(id, roleId) {
    <p class="hint">${I('clock')}For planning and coaching only. Never changes pay, and never counts down at staff.</p>
    <label class="f">Time window</label><div class="chips">${WINDOWS.map(([n, a, b]) => `<button class="chip" aria-pressed="${(t.window_from ?? null) === a && (t.window_to ?? null) === b}" data-win="${a ?? ''}|${b ?? ''}">${n}</button>`).join('')}</div>
    <label class="f">Days</label><div class="chips"><button class="chip" aria-pressed="${!(t.days && t.days.length)}" data-days="all">Every day</button><button class="chip" aria-pressed="${(t.days || []).join() === '1,2,3,4,5'}" data-days="wk">Weekdays only</button></div>
+   ${barTask(t) ? `<div class="lock" style="margin-top:16px">${I('lock')}<div><b>The bar is closed</b><span>The TABC license has not been renewed, so a bar task can’t be published yet.</span></div></div>` : ''}
    ${callOutside(t) ? `<div class="rosa" style="margin-top:16px"><div class="who">${I('spark')}Rosa suggests</div><p>Sales and marketing calls only between 9 AM and 5 PM.</p><p class="why">Most offices are closed at night, so a call task at night wastes the shift. Rosa never raises a task outside its window.</p><div class="foot" style="margin-top:12px"><button class="btn pri" data-win="540|1020">Yes, 9 AM to 5 PM</button></div></div>` : ''}
    <label class="f">Task owner (gets the result and the alerts)</label>
    <select class="inp" data-f="owner_person_id"><option value="">No owner: backup, then property lead</option>${S.d.people.map(p => `<option value="${p.id}" ${t.owner_person_id === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
@@ -406,6 +423,7 @@ function vPerson(id) {
 function vSettings() {
   return `<div class="wrap narrow in">${header({ back: '#m' })}<p class="eye">Settings</p><h1>Settings and data</h1>
   <form id="hotelForm" class="card"><label class="f" style="margin-top:0">Hotel name</label><input class="inp" name="name" value="${esc(S.d.hotel.name)}"><div class="foot"><button class="btn pri" type="submit">Save</button></div></form>
+  ${inCloud() ? `<h2>Hours</h2><div class="card"><b>Restaurant</b><span style="display:block;color:var(--muted);font-size:15px;margin:4px 0 12px">6:00–10:00 AM and 5:00–9:00 PM</span><b>Bar</b><span style="display:block;color:var(--muted);font-size:15px;margin-top:4px">${S.d.hotel.bar_open ? 'Open' : 'Closed. The TABC license has not been renewed, so no bar tasks can be published.'}</span></div>` : ''}
   <h2>Copy the setup to another device</h2>
   <div class="card"><p style="margin:0 0 16px;color:var(--muted);font-size:15px">Copy the setup code, send it to the other device, and paste it there. It holds roles, tasks, people and alerts.</p>
    <div class="foot" style="margin-top:0"><button class="btn" data-act="copyexport">${I('doc')}Copy setup code</button></div>
@@ -641,6 +659,7 @@ function render() {
     else if (parts[1] === 'map') html = vMap();
     else if (parts[1] === 'extra') html = vExtra();
     else if (parts[1] === 'night') html = vNight();
+    else if (parts[1] === 'reports') html = vReports();
     else if (parts[1] === 'task') html = vStep(parts[2], parts[3]);
     else if (parts[1] === 'ask') html = vAsk();
     else if (parts[1] === 'done') html = vDone(parts[2]);
@@ -707,7 +726,7 @@ document.addEventListener('click', async (e) => {
   if (d.tpl !== undefined) {
     const t = TEMPLATES[+d.tpl]; const r = S.upsertRole({ name_en: t[0], name_es: t[1], team: t[2], icon: t[3], shift: '', backup_person_id: '' });
     t[4].forEach(([en, es, when, imp, type]) => S.upsertTask({ role_id: r.id, person_id: null, title_en: en, title_es: es, when, importance: imp, target_min: 10, owner_person_id: null, published: true,
-      steps: [{ id: 's_' + Math.random().toString(36).slice(2), type, label_en: en, label_es: es, ...(type === 'checklist' ? { items_en: ['Item 1', 'Item 2'], items_es: ['Cosa 1', 'Cosa 2'] } : {}) }] }));
+      ...(t[0] === 'Breakfast attendant' ? { window_from: 360, window_to: 600 } : {}), steps: [{ id: 's_' + Math.random().toString(36).slice(2), type, label_en: en, label_es: es, ...(type === 'checklist' ? { items_en: ['Item 1', 'Item 2'], items_es: ['Cosa 1', 'Cosa 2'] } : {}) }] }));
     toast(`${t[0]} added with ${t[4].length + 2} tasks`); go('m/role/' + r.id); return; }
   if (d.delrole) { if (b.dataset.sure) { S.deleteRole(d.delrole); toast('Role deleted'); go('m/roles'); } else { b.dataset.sure = 1; b.textContent = 'Tap again to delete'; } return; }
   // task editor
@@ -720,6 +739,7 @@ document.addEventListener('click', async (e) => {
   if (d.delstep !== undefined) { draft.steps.splice(+d.delstep, 1); render(); return; }
   if ('savetask' in d) {
     if (!draft.title_en.trim()) { toast('Give the task a name'); return; }
+    if (barTask(draft)) { toast('The bar is closed: the TABC license is not renewed. Bar tasks stay off.'); return; }
     draft.steps.forEach(s => { if (!s.label_en) s.label_en = draft.title_en; });
     if (draft.person_id === '' || (draft.person_id === null && !draft.role_id)) { toast('Choose a role or a person'); return; }
     const t = { ...draft }; delete t._for; delete t._role; S.upsertTask(t); const dest = t.person_id ? 'm/person/' + t.person_id : 'm/role/' + t.role_id; draft = null;
@@ -779,8 +799,13 @@ document.addEventListener('input', (e) => {
   if (el.dataset.note) proof[el.dataset.note] = el.value;
 });
 
-document.addEventListener('change', (e) => {
+document.addEventListener('change', async (e) => {
   const el = e.target;
+  if (el.id === 'reportFiles' || el.id === 'reportPhoto') {
+    const files = [...el.files]; if (!files.length) return; window.__uploading = true; render();
+    let ok = 0; for (const f of files) { try { await Cloud.upload(S, f, el.id === 'reportPhoto' ? 'photo' : 'upload'); ok++; } catch (x) { toast(`${f.name}: ${x.message}`); } }
+    window.__uploading = false; await Cloud.pull(S).catch(() => {}); render(); toast(ok ? `${ok} file${ok === 1 ? '' : 's'} received` : 'Nothing was sent'); return;
+  }
   if (el.dataset.daily) { const rid = el.dataset.daily; S.d.daily = (S.d.daily || []).filter(x => x.role_id !== rid); if (el.value) S.d.daily.push({ role_id: rid, person_id: el.value }); S.hook?.('daily', { role_id: rid, person_id: el.value || null }); toast(el.value ? 'Today’s driver set' : 'Cleared'); return; }
   if (el.dataset.move) { S.moveRoom(el.dataset.move, el.value); toast(`Room ${el.dataset.move} moved`); render(); return; }
   if (el.dataset.photo && el.files?.[0]) {
