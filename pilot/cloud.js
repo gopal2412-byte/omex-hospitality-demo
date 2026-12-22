@@ -44,9 +44,9 @@ export const Cloud = {
   // Pull what this person may see into the store. Returns true if anything changed.
   async pull(S) {
     const today = new Date().toLocaleDateString('en-CA', { timeZone: S.db.hotel?.tz || 'America/Chicago' });
-    const [prof, hotels, roles, pr, tasks, dir, people, runs, alerts, acc, hts, hist, rms, att, nen, nou, imok, jobs, cands, drafts, fit, ecl, dly, rpt, upk, fcs, sup, bit, prq, absn, pxa, iss, rhs] = await Promise.all([
+    const [prof, hotels, roles, pr, tasks, dir, people, runs, alerts, acc, hts, hist, rms, att, nen, nou, imok, jobs, cands, drafts, fit, ecl, dly, rpt, upk, fcs, sup, bit, prq, absn, pxa, iss, dsk, tcl, cvw, rhs] = await Promise.all([
       this.rpc('my_profile'),
-      this.get('hotels?select=id,name,tz,hours,bar_open&limit=1'),
+      this.get('hotels?select=id,name,tz,hours,bar_open,clips_per_shift&limit=1'),
       this.get('roles?select=id,name_en,name_es,team,icon,shift,backup_person_id,dashboard,work_text_en,work_text_es&limit=200'),
       this.get('person_roles?select=person_id,role_id&limit=2000'),
       this.get('tasks?select=id,role_id,person_id,title_en,title_es,when_slot,importance,locked_reason,target_min,owner_person_id,steps,is_basic,published,version,updated_at,window_from,window_to,days&limit=2000'),
@@ -77,14 +77,17 @@ export const Cloud = {
       this.get(`absences?select=kind,note&person_id=eq.${this.pid}&day=eq.${today}&limit=1`),
       this.get('person_extra_access?select=person_id,area,level&limit=500'),
       this.get('room_issues?select=id,room_no,group_kind,problem,hazard,moved_to,verify_by,photo_path,status,outcome,reported_by,cleaned_by,created_at&order=created_at.desc&limit=200'),
+      this.get('room_issues_desk?select=id,room_no,problem,hazard,moved_to,created_at,state&order=created_at.desc&limit=100'),
+      this.get('training_clips?select=id,role_group,lang,title,source,minutes,url,start_here,enabled,sort&order=sort&limit=100'),
+      this.get(`clip_views?select=person_id,clip_id,shift_day&shift_day=gte.${new Date(Date.now() - 14 * 864e5).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' })}&limit=600`),
       this.get('room_history?select=id,room_no,kind,person_id,note,photo_path,at&order=at.desc&limit=800'),
     ]);
     this.prof = prof;
     const full = new Map(people.map(p => [p.id, p]));
     const byPerson = {}; pr.forEach(x => (byPerson[x.person_id] ||= []).push(x.role_id));
     const next = {
-      hotel: { ...(S.db.hotel || {}), name: hotels[0]?.name || 'Hotel', tz: hotels[0]?.tz || 'America/Chicago', hours: hotels[0]?.hours, bar_open: !!hotels[0]?.bar_open },
-      reports: rpt, issues: iss, rhist: rhs, upkeep: upk, forecast: fcs, suppliers: sup, buys: bit, quotes: prq,
+      hotel: { ...(S.db.hotel || {}), name: hotels[0]?.name || 'Hotel', tz: hotels[0]?.tz || 'America/Chicago', hours: hotels[0]?.hours, bar_open: !!hotels[0]?.bar_open, clips_per_shift: hotels[0]?.clips_per_shift ?? 1 },
+      reports: rpt, issues: iss, rhist: rhs, deskIssues: dsk, clips: tcl, views: cvw, upkeep: upk, forecast: fcs, suppliers: sup, buys: bit, quotes: prq,
       roles: roles.map(r => ({ ...r, backup_person_id: r.backup_person_id || '' })),
       people: dir.map(d => ({ id: d.id, name: d.name, lang: full.get(d.id)?.lang || d.lang, lead: d.is_lead, owner: !!full.get(d.id)?.is_owner, roles: byPerson[d.id] || [], pin: '', })),
       me: { owner: !!prof.owner, access: { ...(prof.access || {}), ...Object.fromEntries(pxa.filter(x => x.person_id === this.pid).map(x => [x.area, x.level])) }, hiring_tasks: prof.hiring_tasks || [] },
@@ -185,6 +188,7 @@ export const Cloud = {
     return path;
   },
   async signed(path) { const j = await this.req('/storage/v1/object/sign/room-photos/' + path, { method: 'POST', body: JSON.stringify({ expiresIn: 300 }) }); return URL_ + '/storage/v1' + j.signedURL; },
+  async weather() { try { const r = await fetch(URL_ + '/functions/v1/weather', { headers: { apikey: KEY, Authorization: 'Bearer ' + this.tok.access_token } }); const j = await r.json(); return j.temp_f ?? null; } catch { return null; } },
   _hid: null,
   async hotelId() { if (!this._hid) this._hid = (await this.get('hotels?select=id&limit=1'))[0].id; return this._hid; },
 };
