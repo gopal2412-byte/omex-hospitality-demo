@@ -44,12 +44,12 @@ export const Cloud = {
   // Pull what this person may see into the store. Returns true if anything changed.
   async pull(S) {
     const today = new Date().toLocaleDateString('en-CA', { timeZone: S.db.hotel?.tz || 'America/Chicago' });
-    const [prof, hotels, roles, pr, tasks, dir, people, runs, alerts, acc, hts, hist, rms, att] = await Promise.all([
+    const [prof, hotels, roles, pr, tasks, dir, people, runs, alerts, acc, hts, hist, rms, att, nen, nou, imok, jobs, cands, drafts] = await Promise.all([
       this.rpc('my_profile'),
       this.get('hotels?select=id,name,tz&limit=1'),
       this.get('roles?select=id,name_en,name_es,team,icon,shift,backup_person_id,dashboard&limit=200'),
       this.get('person_roles?select=person_id,role_id&limit=2000'),
-      this.get('tasks?select=id,role_id,person_id,title_en,title_es,when_slot,importance,locked_reason,target_min,owner_person_id,steps,is_basic,published,version,updated_at&limit=2000'),
+      this.get('tasks?select=id,role_id,person_id,title_en,title_es,when_slot,importance,locked_reason,target_min,owner_person_id,steps,is_basic,published,version,updated_at,window_from,window_to,days&limit=2000'),
       this.rpc('hotel_directory'),
       this.get('people?select=id,name,lang,is_lead,is_owner&limit=500'),
       this.get(`task_runs?select=id,task_id,person_id,run_date,status,proof,at&run_date=eq.${today}&limit=2000`),
@@ -59,6 +59,12 @@ export const Cloud = {
       this.get('audit_log?select=at,person_id,what&kind=eq.access&order=at.desc&limit=60'),
       this.get(`room_status?select=no,floor,kind,status,assigned_to,ready_min&day=eq.${today}&limit=500`),
       this.get(`attendance?select=person_id,status&day=eq.${today}&limit=500`),
+      this.get('night_entry?select=day,occupied,arriving,leaving,ooo,gold_diamond,keys_needed,keys_made,extra_people,low,not_ready,saved_by,saved_at&order=day.desc&limit=1'),
+      this.get('night_out?select=person_id,day&order=day.desc&limit=100'),
+      this.get('im_ok?select=person_id,at,spot&order=at.desc&limit=30'),
+      this.get('jobs?select=id,data&order=created_at.desc&limit=200'),
+      this.get('candidates?select=id,data&order=created_at.desc&limit=500'),
+      this.get('drafts?select=id,status,data&order=created_at.desc&limit=1000'),
     ]);
     this.prof = prof;
     const full = new Map(people.map(p => [p.id, p]));
@@ -71,10 +77,14 @@ export const Cloud = {
       access: acc.reduce((m, x) => ((m[x.person_id] ||= {})[x.area] = x.level, m), {}),
       htasks: hts.reduce((m, x) => ((m[x.person_id] ||= []).push(x.task), m), {}),
       history: hist.map(h => { let j = {}; try { j = JSON.parse(h.what.replace(/^[A-Z]+ [a-z_]+ /, '')); } catch {} return { at: h.at, by: h.person_id, who: j.person_id, text: h.what.split(' ')[0] === 'DELETE' ? 'Turned off ' + (j.area || j.task) : (j.area ? (j.area + ': ' + j.level) : ('Hiring task on: ' + j.task)) }; }),
-      tasks: tasks.map(t => ({ id: t.id, role_id: t.role_id, person_id: t.person_id, title_en: t.title_en, title_es: t.title_es, when: t.when_slot, importance: t.importance, locked: t.locked_reason, target_min: t.target_min, owner_person_id: t.owner_person_id || '', steps: t.steps, basic: t.is_basic, published: t.published, version: t.version, updated_at: t.updated_at })),
+      tasks: tasks.map(t => ({ id: t.id, role_id: t.role_id, person_id: t.person_id, title_en: t.title_en, title_es: t.title_es, when: t.when_slot, importance: t.importance, locked: t.locked_reason, target_min: t.target_min, owner_person_id: t.owner_person_id || '', steps: t.steps, basic: t.is_basic, published: t.published, version: t.version, updated_at: t.updated_at, window_from: t.window_from, window_to: t.window_to, days: t.days })),
       runs: runs.map(r => ({ id: r.id, task_id: r.task_id, person_id: r.person_id, date: usDate(r.run_date), status: r.status, proof: r.proof, at: r.at })),
       alerts: alerts.map(a => ({ id: a.id, kind: a.kind, task_id: a.task_id, person_id: a.from_person_id, to: a.to_person_id, ...(a.detail || {}), ack: a.acked, at: a.at })),
     };
+    next.night = nen[0] ? { ...nen[0], out: nou.filter(o => o.day === nen[0].day).map(o => o.person_id) } : null;
+    next.imok = imok;
+    next.jobs = jobs.map(j => ({ ...j.data, id: j.id })); next.candidates = cands.map(x => ({ ...x.data, id: x.id })); next.drafts = drafts.map(x => ({ ...x.data, id: x.id, status: x.status }));
+    this._hs = new Map([...next.jobs, ...next.candidates, ...next.drafts].map(o => [o.id, JSON.stringify(o)]));
     next.attendance = Object.fromEntries(att.map(a => [a.person_id, a.status]));
     if (rms.length) {
       next.rooms = rms.map(r => ({ no: r.no, floor: r.floor, kind: r.kind, status: r.status }));
@@ -111,6 +121,23 @@ export const Cloud = {
     }
     else if (kind === 'roomstatus') await this.req(`/rest/v1/room_status?hotel_id=eq.${hid}&day=eq.${isoDate(S.today())}&no=eq.${row.no}`, { method: 'PATCH', body: JSON.stringify({ status: row.status }) });
     else if (kind === 'attend') await this.up('attendance', [{ hotel_id: hid, day: isoDate(S.today()), person_id: row.pid, status: row.status }], 'day,person_id');
+    else if (kind === 'night') {
+      await this.up('night_entry', [{ hotel_id: hid, day: row.day, occupied: row.occupied, arriving: row.arriving, leaving: row.leaving, ooo: row.ooo, gold_diamond: row.gold_diamond, keys_needed: row.keys_needed, keys_made: row.keys_made, extra_people: row.extra_people || [], low: row.low || [], not_ready: row.not_ready || [], saved_by: this.pid, saved_at: new Date().toISOString() }], 'hotel_id,day');
+      await this.del('night_out', 'day=eq.' + row.day);
+      if (row.out?.length) await this.up('night_out', row.out.map(p => ({ hotel_id: hid, day: row.day, person_id: p })), 'day,person_id');
+    }
+    else if (kind === 'keys') await this.req(`/rest/v1/night_entry?hotel_id=eq.${hid}&day=eq.${row.day}`, { method: 'PATCH', body: JSON.stringify({ keys_made: row.keys_made }) });
+    else if (kind === 'imok') await this.up('im_ok', [{ hotel_id: hid, person_id: this.pid, at: new Date().toISOString(), spot: row.spot || null }]);
+    else if (kind === 'hiring') {
+      this._hs ||= new Map(); const ch = (arr) => arr.filter(o => this._hs.get(o.id) !== JSON.stringify(o));
+      const jr = ch(S.db.jobs), cr = ch(S.db.candidates), dr = ch(S.db.drafts);
+      if (jr.length) await this.up('jobs', jr.map(o => ({ id: o.id, hotel_id: hid, role_id: o.role_id || null, data: o })));
+      if (cr.length) await this.up('candidates', cr.map(o => ({ id: o.id, hotel_id: hid, job_id: o.job_id || null, data: o })));
+      if (dr.length) await this.up('drafts', dr.map(o => ({ id: o.id, hotel_id: hid, candidate_id: o.cand_id || null, approver_person_id: o.approver || null, status: o.status || 'waiting', data: o })));
+      [...jr, ...cr, ...dr].forEach(o => this._hs.set(o.id, JSON.stringify(o)));
+      const live = new Set([...S.db.jobs, ...S.db.candidates, ...S.db.drafts].map(o => o.id)); const gone = [...this._hs.keys()].filter(k => !live.has(k));
+      if (gone.length) { for (const tb of ['drafts', 'candidates', 'jobs']) await this.del(tb, `id=in.(${gone.join(',')})`); gone.forEach(k => this._hs.delete(k)); }
+    }
     else if (kind === 'ack') await this.req('/rest/v1/alerts?id=eq.' + row, { method: 'PATCH', body: JSON.stringify({ acked: true }) });
   },
 
@@ -118,6 +145,6 @@ export const Cloud = {
   async hotelId() { if (!this._hid) this._hid = (await this.get('hotels?select=id&limit=1'))[0].id; return this._hid; },
 };
 
-const taskRow = (t, hid) => ({ id: t.id, hotel_id: hid, role_id: t.role_id || null, person_id: t.person_id || null, title_en: t.title_en, title_es: t.title_es || null, when_slot: t.when, importance: t.importance, target_min: +t.target_min || 0, owner_person_id: t.owner_person_id || null, steps: t.steps || [], is_basic: !!t.basic, published: t.published !== false });
+const taskRow = (t, hid) => ({ id: t.id, hotel_id: hid, role_id: t.role_id || null, person_id: t.person_id || null, title_en: t.title_en, title_es: t.title_es || null, when_slot: t.when, importance: t.importance, target_min: +t.target_min || 0, owner_person_id: t.owner_person_id || null, steps: t.steps || [], is_basic: !!t.basic, published: t.published !== false, window_from: t.window_from ?? null, window_to: t.window_to ?? null, days: t.days && t.days.length ? t.days : null });
 const usDate = (iso) => { const [y, m, d] = iso.split('-'); return `${+m}/${+d}/${y}`; };
 const isoDate = (us, tz) => { const [m, d, y] = us.split('/'); return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`; };

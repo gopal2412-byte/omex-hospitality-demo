@@ -1,8 +1,10 @@
 import { P } from './icons.js';
 import { Cloud } from './cloud.js';
+import { roomNumbers, slotOf, directions } from './hotelmap.js';
 import { LocalStore, setCloudMode, IMPORTANCE, WHEN, STEP_TYPES, lockFor, ROOM_KIND } from './store.js';
 
 const S = new LocalStore();
+window.__S = S;
 const $app = document.getElementById('app');
 const I = (k, c = '') => `<svg class="i ${c}" viewBox="0 0 24 24" aria-hidden="true">${P[k] || P.circle}</svg>`;
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -80,6 +82,7 @@ function vHome() {
   <div class="stats"><div><b>${S.d.roles.length}</b><span>Roles</span></div><div><b>${S.d.tasks.length}</b><span>Tasks</span></div><div><b>${crit}</b><span>Critical</span></div></div>
   <div class="grid2"><div>
    ${vFlags()}
+   ${inCloud() ? vNightSummary() : ''}
    <h2>Needs you<span class="n"><a class="pill" href="#m/alerts">All alerts</a></span></h2>
    <div class="stack">${mine.slice(0, 4).map(alertCard).join('') || `<div class="card"><span style="color:var(--muted)">All clear. Missed Critical tasks and finished tasks you own show here.</span></div>`}</div>
    ${tip ? `<h2>Today’s best practice</h2><div class="rosa"><div class="who">${I('light')}Knowledge corner</div><p>${esc(tip.en)}</p><p class="why">${esc(tip.why)} Source: ${esc(tip.source)}.</p></div>` : ''}
@@ -134,6 +137,71 @@ function vTeam() {
     return `<h2>${esc(team)}<span class="n">${inn} of ${ps.length} in${out ? ` · ${out} out` : ''}</span></h2>
     ${out ? `<div class="rosa" style="margin-bottom:12px"><div class="who">${I('spark')}Rosa suggests</div><p>${esc(team)} is ${out} short today.</p><p class="why">Ask off-duty staff under 40 hours first, then look at hiring if it keeps happening.</p><div class="foot" style="margin-top:12px"><a class="btn pri" href="#h">${I('users')}Open hiring</a></div></div>` : ''}
     <div class="stack">${ps.map(p => `<div class="row">${I('users')}<div class="tx"><b>${esc(p.name)}</b><span>${att[p.id] === 'in' ? 'In' : att[p.id] === 'out' ? 'Out' : 'Not in yet'}</span></div><button class="chip" data-att="${p.id}|${att[p.id] === 'out' ? 'in' : 'out'}">${att[p.id] === 'out' ? 'Mark in' : 'Mark out'}</button></div>`).join('')}</div>`; }).join('')}</div>`;
+}
+
+// ---------- front desk, night entry, room map ----------
+const isDesk = (p) => p.roles.some(r => S.role(r)?.team === 'Front office');
+const isNight = (p) => p.roles.some(r => /night/i.test(S.role(r)?.name_en || ''));
+const tzNow = () => { const parts = new Intl.DateTimeFormat('en-US', { timeZone: S.d.hotel.tz || 'America/Chicago', hour: 'numeric', hour12: false, minute: 'numeric' }).formatToParts(new Date()); return { h: +parts.find(x => x.type === 'hour').value % 24, m: +parts.find(x => x.type === 'minute').value }; };
+const nightNow = () => window.__forceNight || (tzNow().h >= 23 || tzNow().h < 7);
+const bizDay = () => new Date(Date.now() - 7 * 3600e3).toLocaleDateString('en-CA', { timeZone: S.d.hotel.tz || 'America/Chicago' });
+const rstat = (r) => r.status || (r.kind === 'ooo' ? 'ooo' : r.kind === 'vc' ? 'ready' : 'dirty');
+const ago = (iso) => { const m = Math.round((Date.now() - new Date(iso)) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.floor(m / 60)} h ${m % 60} min ago`; };
+let mapSel = { f: 1, no: '' };
+let nd = null; // night entry draft
+const LOW = ['Towels', 'Sheets', 'Coffee', 'Soap', 'Breakfast food', 'Cleaning supplies'];
+
+function vBefore(p) {
+  const n = S.d.night; const rooms = S.d.rooms; const c = (k) => rooms.filter(r => rstat(r) === k).length;
+  const short = n && n.keys_needed != null && n.keys_made != null && n.keys_made < n.keys_needed;
+  const left = n ? [...(short ? [`${n.keys_needed - n.keys_made} keys not made`] : []), ...(n.not_ready || []).map(x => `Room ${x.room} not ready: ${x.why}`), ...(n.low || []).map(x => `${x} running low`)] : [];
+  return `<h2>${I('key')}${T('Before you open', 'Antes de abrir')}<span class="n">${T('Live', 'En vivo')}</span></h2>
+  <div class="stats"><div><b>${c('ready')}</b><span>${T('Clean · ready', 'Limpio')}</span></div><div><b>${c('dirty') + c('cleaning')}</b><span>${T('Dirty', 'Sucio')}</span></div><div><b>${c('ooo')}</b><span>${T('Out of order', 'Fuera')}</span></div></div>
+  <div class="stack" style="margin-top:12px">
+   <div class="row">${I('users')}<div class="tx"><b>${T('Arriving today', 'Llegan hoy')}</b><span>${n ? `${n.arriving ?? '—'}${n.gold_diamond ? ` · ${n.gold_diamond} Honors Gold or Diamond` : ''}` : T('No night entry yet', 'Sin reporte de noche')}</span></div></div>
+   <div class="row">${I('key')}<div class="tx"><b>${T('Keys from the night auditor', 'Llaves del auditor nocturno')}</b><span>${n && n.keys_needed != null ? `${n.keys_made} ${T('of', 'de')} ${n.keys_needed} ${T('made', 'hechas')}` : '—'}</span></div>${short ? `<button class="chip" data-keysdone>${T('Keys made', 'Llaves hechas')}</button>` : ''}</div>
+  </div>
+  ${left.length ? `<div class="rosa" style="margin-top:12px"><div class="who">${I('spark')}${T('Left from the last shift', 'Pendiente del turno anterior')}</div><p>${left.map(esc).join('<br>')}</p><p class="why">${T('Finish these first. No call to the night auditor needed.', 'Termínelos primero. No hace falta llamar.')}</p></div>` : ''}
+  <div class="grid2" style="margin-top:12px"><a class="row" href="#s/rooms">${I('bed')}<div class="tx"><b>${T('Room board', 'Tablero de cuartos')}</b><span>${T('Every room, live', 'Todos los cuartos')}</span></div>${I('chev')}</a><a class="row" href="#s/map">${I('map')}<div class="tx"><b>${T('Room map and directions', 'Mapa y direcciones')}</b><span>${T('What to tell the guest', 'Qué decir al huésped')}</span></div>${I('chev')}</a></div>`;
+}
+function vImOk(p) {
+  const mine = (S.d.imok || []).find(x => x.person_id === p.id); const due = nightNow() && (!mine || Date.now() - new Date(mine.at) > 30 * 60000);
+  window.__okpos ||= { x: Math.floor(Math.random() * 40), y: Math.floor(Math.random() * 60) };
+  return `<h2>${I('shield')}${T('I’m OK check', 'Revisión “Estoy bien”')}<span class="n">${mine ? ago(mine.at) : '—'}</span></h2>
+  ${due ? `<div class="card" style="height:150px;position:relative;overflow:hidden"><button class="btn pri imok" data-imok style="position:absolute;left:${window.__okpos.x}%;top:${window.__okpos.y}px;width:56%">${I('check')}I’m OK</button></div><p class="note" style="margin-top:8px">${T('Tap every 30 minutes, 11 PM to 7 AM. The button moves each time. If you miss it, your manager calls you.', 'Toque cada 30 minutos. El botón cambia de lugar.')}</p>` : `<div class="card" style="color:var(--muted)">${nightNow() ? T('Next check in 30 minutes from your last one.', 'La próxima revisión en 30 minutos.') : T('Runs 11 PM to 7 AM.', 'De 11 PM a 7 AM.')}</div>`}
+  <a class="row" href="#s/night" style="margin-top:12px">${I('doc')}<div class="tx"><b>Night entry</b><span>Tonight’s numbers, keys and what is not ready</span></div>${I('chev')}</a>`;
+}
+function vNight() {
+  const p = me(); const prev = S.d.night || {};
+  if (!nd) nd = { occupied: prev.occupied ?? '', arriving: prev.arriving ?? '', leaving: prev.leaving ?? '', ooo: prev.ooo ?? '', gold_diamond: prev.gold_diamond ?? '', keys_needed: prev.keys_needed ?? '', keys_made: '', out: [], low: [...(prev.low || [])], not_ready: [...(prev.not_ready || [])], extra: prev.extra_people?.[0]?.n ?? 0 };
+  const num = (k, label, hint) => `<div class="card"><label class="f" style="margin-top:0">${label}</label><input class="inp" name="${k}" inputmode="numeric" value="${esc(nd[k])}">${hint ? `<p class="hint">${hint}</p>` : ''}</div>`;
+  return `<div class="wrap narrow in">${header({ back: isMgr(p) ? '#m' : '#s' })}<p class="eye">${S.today()}</p><h1>Night entry</h1><p class="sub">Rosa filled in last night’s numbers. Change only what is different, then save. About 3 minutes.</p>
+  <form id="nightForm" class="stack">${num('occupied', 'Rooms occupied tonight')}${num('arriving', 'Arriving tomorrow')}${num('leaving', 'Leaving tomorrow')}${num('ooo', 'Rooms out of order')}${num('gold_diamond', 'Arriving who are Honors Gold or Diamond')}${num('keys_needed', 'Keys to make')}${num('keys_made', 'Keys made so far', 'Anything not made shows to the morning desk as the first task.')}
+  <div class="card"><label class="f" style="margin-top:0">Who cannot come tomorrow?</label><p class="hint" style="margin-top:0">Just “out”, no reason. Names stay with managers.</p><div class="chips">${S.d.people.filter(x => x.id !== p.id).map(x => `<button type="button" class="chip" aria-pressed="${nd.out.includes(x.id)}" data-nout="${x.id}">${esc(x.name)}</button>`).join('') || '<span style="color:var(--muted)">No one else yet</span>'}</div>
+  <label class="f">Extra housekeepers needed</label><input class="inp" name="extra" inputmode="numeric" value="${esc(nd.extra)}"></div>
+  <div class="card"><label class="f" style="margin-top:0">Running low</label><div class="chips">${LOW.map(x => `<button type="button" class="chip" aria-pressed="${nd.low.includes(x)}" data-nlow="${x}">${x}</button>`).join('')}</div></div>
+  <div class="card"><label class="f" style="margin-top:0">Rooms not ready</label>${nd.not_ready.map((x, i) => `<div class="line"><div class="tx"><b>Room ${esc(x.room)}</b><span>${esc(x.why)}</span></div><button type="button" class="chip" data-nrdel="${i}">Remove</button></div>`).join('')}
+   <div class="two" style="margin-top:8px"><input class="inp" name="nr_room" placeholder="Room" inputmode="numeric"><input class="inp" name="nr_why" placeholder="What is wrong"></div><button type="button" class="btn" style="margin-top:8px" data-nradd>${I('plus')}Add room</button></div>
+  <div class="foot"><button class="btn pri" type="submit">Save tonight’s update</button></div></form></div>`;
+}
+function vMap() {
+  const rooms = roomNumbers().filter(r => r.floor === mapSel.f); const st = Object.fromEntries(S.d.rooms.map(r => [r.no, rstat(r)]));
+  const cell = (r) => { const s = slotOf(r.no); return `<button class="chip" style="grid-column:${s.col};grid-row:${s.row};min-height:44px;min-width:44px;padding:0;font-size:13px;justify-content:center;${mapSel.no === r.no ? 'background:var(--steel);color:var(--ink)' : ''}${st[r.no] === 'ooo' ? ';border-style:dashed;color:var(--muted)' : ''}" data-maproom="${r.no}">${r.no}</button>`; };
+  return `<div class="wrap in">${header({ back: '#s' })}<p class="eye">${T('Front desk', 'Recepción')}</p><h1>${T('Room map', 'Mapa de cuartos')}</h1>
+  <div class="chips">${[1, 2, 3, 4].map(f => `<button class="chip" aria-pressed="${mapSel.f === f}" data-mapfloor="${f}">${T('Floor', 'Piso')} ${f}</button>`).join('')}</div>
+  <div style="overflow-x:auto;margin:16px 0;padding-bottom:8px"><div style="display:grid;grid-template-columns:repeat(16,44px);grid-template-rows:repeat(5,44px);gap:4px;width:max-content">${rooms.map(cell).join('')}
+   <div style="grid-column:2/16;grid-row:2/5;display:flex;flex-direction:column;align-items:center;justify-content:center;border:1px dashed var(--line);border-radius:12px;color:var(--muted);font-size:13px;text-align:center">${T('Atrium', 'Atrio')}<br>${I('map')}<span>${T('Lifts in the centre', 'Elevadores al centro')} · ${mapSel.f === 1 ? T('Front desk and pool at the ends', 'Recepción y alberca en los extremos') : T('Front-desk end right, pool end left', 'Recepción a la derecha, alberca a la izquierda')}</span></div></div></div>
+  ${mapSel.no ? `<div class="rosa"><div class="who">${I('map')}${T('Room', 'Cuarto')} ${mapSel.no}</div><p style="font-size:17px">${esc(directions(mapSel.no))}</p><p class="why">${T('Point to the room number on the key packet. Never say it aloud.', 'Señale el número en el sobre de la llave. No lo diga en voz alta.')}</p></div>` : `<div class="card" style="color:var(--muted)">${T('Tap a room to see what to tell the guest.', 'Toque un cuarto para ver qué decir al huésped.')}</div>`}
+  <p class="note">${T('Swipe the map sideways to see every room. Sample wording until checked on site, room by room. Dashed rooms are out of order.', 'Deslice el mapa para ver todos los cuartos. Texto de ejemplo hasta revisarlo en el hotel.')}</p></div>`;
+}
+function vNightSummary() {
+  const n = S.d.night; const nights = S.d.people.filter(isNight);
+  const warn = nights.map(x => { const last = (S.d.imok || []).find(o => o.person_id === x.id); const mins = last ? Math.round((Date.now() - new Date(last.at)) / 60000) : null; return nightNow() && S.d.attendance?.[x.id] === 'in' && (mins == null || mins > 40) ? `${x.name}: no “I’m OK” for ${mins == null ? 'the whole shift' : mins + ' min'}. Call them.` : null; }).filter(Boolean);
+  return `${warn.length ? `<div class="lock" style="margin-bottom:16px">${I('alert')}<div><b>${esc(warn[0])}</b><span>${nights.length ? 'Shelby is alerted too after 15 minutes.' : ''}</span></div></div>` : ''}
+  <h2>Last night’s entry<span class="n">${n ? ago(n.saved_at) : 'none yet'}</span></h2>
+  ${n ? `<div class="card"><div class="stats" style="margin:0"><div><b>${n.occupied ?? '—'}</b><span>Occupied</span></div><div><b>${n.arriving ?? '—'}</b><span>Arriving</span></div><div><b>${n.ooo ?? '—'}</b><span>Out of order</span></div></div>
+   <p class="hint" style="margin-top:12px">${n.out?.length ? 'Out tomorrow: ' + n.out.map(id => esc(S.person(id)?.name || '')).join(', ') + '.' : 'No one out tomorrow.'} ${n.keys_needed != null ? `Keys ${n.keys_made} of ${n.keys_needed}.` : ''} ${(n.low || []).length ? 'Low: ' + n.low.join(', ') + '.' : ''}</p>
+   ${(n.extra_people?.[0]?.n || 0) > 0 ? `<div class="rosa" style="margin-top:12px"><div class="who">${I('spark')}Rosa suggests</div><p>Call in ${n.extra_people[0].n} extra housekeeper${n.extra_people[0].n > 1 ? 's' : ''} today?</p><p class="why">Overtime is checked before anyone is asked. Nothing is sent without your Yes.</p></div>` : ''}</div>` : '<div class="card" style="color:var(--muted)">The night auditor has not saved an entry yet.</div>'}`;
 }
 const accText = (t) => { const names = Object.fromEntries([...AREAS.flatMap(g => g[1]), ...HTASKS].map(x => [x[0], x[1]])); const m = t.match(/^Turned off (.+)$/); if (m) return `${names[m[1]] || m[1]} turned off`; const k = t.match(/^(\w+): (see|do)$/); if (k) return `${names[k[1]] || k[1]} set to ${k[2] === 'do' ? 'Do' : 'See'}`; const h = t.match(/^Hiring task on: (.+)$/); return h ? `${names[h[1]] || h[1]} turned on` : t; };
 function vAccessHistory() {
@@ -209,6 +277,8 @@ function vRole(id) {
 function blankTask(target) { const one = (target || '').startsWith('@'); return { role_id: one ? null : target, person_id: one ? target.slice(1) : null, title_en: '', title_es: '', when: 'start', importance: 'high', target_min: 10, owner_person_id: null, steps: [{ id: 's_' + Date.now(), type: 'tick', label_en: '', label_es: '' }], published: true }; }
 let draft = null;
 
+const WINDOWS = [['Any time', null, null], ['Day 9 AM–5 PM', 540, 1020], ['Morning 7 AM–3 PM', 420, 900], ['Afternoon 3–11 PM', 900, 1380], ['Night 11 PM–7 AM', 1380, 420]];
+const callOutside = (t) => /\b(call|calls|calling|marketing|sales)\b/i.test(t.title_en || '') && (t.window_from == null || t.window_to == null || t.window_from < 540 || t.window_to > 1020 || t.window_from > t.window_to);
 function vTask(id, roleId) {
   if (!draft || draft._for !== (id + (roleId || ''))) {
     const base = id === 'new' ? blankTask(roleId) : S.d.tasks.find(t => t.id === id);
@@ -232,6 +302,9 @@ function vTask(id, roleId) {
    <label class="f">When</label><div class="chips">${Object.keys(WHEN).map(k => `<button class="chip" aria-pressed="${t.when === k}" data-set="when" data-val="${k}">${WHEN[k].en}</button>`).join('')}</div>
    <label class="f">Target time</label><div class="chips">${[2, 5, 10, 15, 30, 60].map(m => `<button class="chip" aria-pressed="${+t.target_min === m}" data-set="target_min" data-val="${m}">${m} min</button>`).join('')}</div>
    <p class="hint">${I('clock')}For planning and coaching only. Never changes pay, and never counts down at staff.</p>
+   <label class="f">Time window</label><div class="chips">${WINDOWS.map(([n, a, b]) => `<button class="chip" aria-pressed="${(t.window_from ?? null) === a && (t.window_to ?? null) === b}" data-win="${a ?? ''}|${b ?? ''}">${n}</button>`).join('')}</div>
+   <label class="f">Days</label><div class="chips"><button class="chip" aria-pressed="${!(t.days && t.days.length)}" data-days="all">Every day</button><button class="chip" aria-pressed="${(t.days || []).join() === '1,2,3,4,5'}" data-days="wk">Weekdays only</button></div>
+   ${callOutside(t) ? `<div class="rosa" style="margin-top:16px"><div class="who">${I('spark')}Rosa suggests</div><p>Sales and marketing calls only between 9 AM and 5 PM.</p><p class="why">Most offices are closed at night, so a call task at night wastes the shift. Rosa never raises a task outside its window.</p><div class="foot" style="margin-top:12px"><button class="btn pri" data-win="540|1020">Yes, 9 AM to 5 PM</button></div></div>` : ''}
    <label class="f">Task owner (gets the result and the alerts)</label>
    <select class="inp" data-f="owner_person_id"><option value="">No owner: backup, then property lead</option>${S.d.people.map(p => `<option value="${p.id}" ${t.owner_person_id === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
    <p class="hint">${I('send')}Route: ${S.routeChain(t).map(c => `${esc(S.person(c.who)?.name)} (${esc(c.why)})`).join(' → ')}</p>
@@ -303,10 +376,12 @@ function vStaffHome() {
   <p class="eye">${T('Today', 'Hoy')} · ${doneN} / ${tasks.length}</p>
   <h1>${T('Hi', 'Hola')}, ${esc(p.name)}.</h1>
   ${next ? `<button class="btn pri big" data-start="${next.id}">${I('chev')}${T('Start', 'Empezar')}: ${esc(tt(next, 'title'))}</button>` : `<div class="rosa"><div class="who">${I('check')}${T('All done', 'Todo listo')}</div><p>${T('Every task is done. Thank you.', 'Todas las tareas están listas. Gracias.')}</p></div>`}
+  ${!sess.practice && isDesk(p) ? vBefore(p) : ''}
+  ${!sess.practice && isNight(p) ? vImOk(p) : ''}
   <a class="row" href="#s/ask" style="margin-top:16px">${I('spark')}<div class="tx"><b>${T('Ask Rosa how', 'Pregunte a Rosa cómo')}</b><span>${T('Answers from this hotel’s procedures', 'Respuestas de los procedimientos del hotel')}</span></div>${I('chev')}</a>
   ${(() => { const rs = S.roomsFor(p.id); if (!S.isHk(p) || !rs.length || S.d.plan.day !== S.today()) return '';
     return `<h2>${I('bed')}${T('My rooms today', 'Mis cuartos hoy')}<span class="n">${rs.length}</span></h2><div class="card" style="padding:8px 20px">${rs.map(r => `<div class="line" style="padding:12px 0"><div class="tx"><b>${r.no}</b><span>${esc(ROOM_KIND[r.kind][L()])}</span></div><button class="chip" data-rs="${r.no}" style="min-height:44px">${esc(RS[r.status || 'dirty'][L()])}</button><span style="color:var(--muted);font-size:15px;margin-left:12px">${hhmm(r.ready)}</span></div>`).join('')}</div>`; })()}
-  <a class="row" href="#s/rooms" style="margin-top:16px">${I('bed')}<div class="tx"><b>${T('Room board', 'Tablero de cuartos')}</b><span>${T('Every room, live from housekeeping and maintenance', 'Todos los cuartos, en vivo')}</span></div>${I('chev')}</a>
+  ${isDesk(p) ? '' : `<a class="row" href="#s/rooms" style="margin-top:16px">${I('bed')}<div class="tx"><b>${T('Room board', 'Tablero de cuartos')}</b><span>${T('Every room, live from housekeeping and maintenance', 'Todos los cuartos, en vivo')}</span></div>${I('chev')}</a>`}
   ${p.roles.includes('r_hr') && !sess.practice ? `<a class="row" href="#h" style="margin-top:16px">${I('users')}<div class="tx"><b>${T('Hiring', 'Contratación')}</b><span>${S.d.drafts.filter(d => d.status === 'waiting' && d.approver === p.id).length} ${T('to approve', 'por aprobar')} · ${S.d.candidates.filter(c => !['hired', 'not-now'].includes(c.stage)).length} ${T('active', 'activos')}</span></div>${I('chev')}</a>` : ''}
   ${['crit', 'high', 'norm'].map(k => { const g = tasks.filter(t => t.importance === k); if (!g.length) return '';
     return `<h2>${lvl(k)}</h2><div class="stack">${g.map(t => { const run = sess.practice ? (sess.pdone?.includes(t.id) ? { status: 'done' } : null) : S.runFor(t.id, p.id);
@@ -505,6 +580,8 @@ function render() {
   }
   else if (parts[0] === 's' || !isMgr(p) || sess.practice) {
     if (parts[1] === 'rooms') html = vBoard('#s');
+    else if (parts[1] === 'map') html = vMap();
+    else if (parts[1] === 'night') html = vNight();
     else if (parts[1] === 'task') html = vStep(parts[2], parts[3]);
     else if (parts[1] === 'ask') html = vAsk();
     else if (parts[1] === 'done') html = vDone(parts[2]);
@@ -523,6 +600,20 @@ document.addEventListener('click', async (e) => {
   const b = e.target.closest('button, a'); if (!b) return;
   const d = b.dataset;
   if (d.signin) { sess.pid = d.signin; sess.lang = null; sess.practice = false; saveSess(); go(isMgr(me()) ? 'm' : 's'); render(); return; }
+  if (d.imok !== undefined) { S.hook?.('imok', { spot: window.__okpos ? `${window.__okpos.x}%,${window.__okpos.y}px` : '' }); (S.d.imok ||= []).unshift({ person_id: sess.pid, at: new Date().toISOString() }); window.__okpos = null; navigator.vibrate?.(80); toast('Thank you. Next check in 30 minutes.'); render(); return; }
+  if (d.keysdone !== undefined) { const n = S.d.night; if (n) { n.keys_made = n.keys_needed; S.hook?.('keys', { day: n.day, keys_made: n.keys_needed }); render(); toast('Keys marked done'); } return; }
+  if (d.maproom) { mapSel.no = d.maproom; render(); return; }
+  if (d.mapfloor) { mapSel = { f: +d.mapfloor, no: '' }; render(); return; }
+  if (d.nout || d.nlow || d.nrdel !== undefined || d.nradd !== undefined) {
+    const f = document.getElementById('nightForm'); if (f) { const fd = new FormData(f); ['occupied', 'arriving', 'leaving', 'ooo', 'gold_diamond', 'keys_needed', 'keys_made', 'extra'].forEach(k => { nd[k] = fd.get(k) ?? nd[k]; }); }
+    if (d.nout) nd.out = nd.out.includes(d.nout) ? nd.out.filter(x => x !== d.nout) : [...nd.out, d.nout];
+    if (d.nlow) nd.low = nd.low.includes(d.nlow) ? nd.low.filter(x => x !== d.nlow) : [...nd.low, d.nlow];
+    if (d.nrdel !== undefined) nd.not_ready.splice(+d.nrdel, 1);
+    if (d.nradd !== undefined) { const r = f.querySelector('[name=nr_room]').value.trim(), w = f.querySelector('[name=nr_why]').value.trim(); if (r && w) nd.not_ready.push({ room: r, why: w }); }
+    render(); return;
+  }
+  if (d.win !== undefined) { const [a, bb] = d.win.split('|'); draft.window_from = a === '' ? null : +a; draft.window_to = bb === '' ? null : +bb; render(); return; }
+  if (d.days) { draft.days = d.days === 'wk' ? [1, 2, 3, 4, 5] : null; render(); return; }
   if (d.rs) { const r = S.d.rooms.find(x => x.no === d.rs); const cur = r.status || (r.kind === 'ooo' ? 'ooo' : r.kind === 'vc' ? 'ready' : 'dirty'); S.setRoomStatus(d.rs, window.__ooo ? (cur === 'ooo' ? 'dirty' : 'ooo') : NEXT_RS[cur]); render(); return; }
   if ('oooMode' in d) { window.__ooo = !window.__ooo; b.setAttribute('aria-pressed', window.__ooo); b.textContent = window.__ooo ? 'Tap a room to mark it out of order' : 'Mark a room out of order'; return; }
   if (d.att) { const [pid, st] = d.att.split('|'); S.setAttendance(pid, st); render(); return; }
@@ -625,6 +716,11 @@ document.addEventListener('change', (e) => {
 });
 
 document.addEventListener('submit', async (e) => {
+  if (e.target.id === 'nightForm') {
+    e.preventDefault(); const fd = new FormData(e.target); const iv = (k) => fd.get(k) === '' || fd.get(k) == null ? null : Math.max(0, parseInt(fd.get(k)) || 0);
+    const row = { day: bizDay(), occupied: iv('occupied'), arriving: iv('arriving'), leaving: iv('leaving'), ooo: iv('ooo'), gold_diamond: iv('gold_diamond'), keys_needed: iv('keys_needed'), keys_made: iv('keys_made'), extra_people: iv('extra') ? [{ team: 'Housekeeping', n: iv('extra') }] : [], low: nd.low, not_ready: nd.not_ready, out: nd.out, saved_at: new Date().toISOString() };
+    S.d.night = row; S.hook?.('night', row); nd = null; toast('Saved. The morning desk and managers see it now.'); go(isMgr(me()) ? 'm' : 's'); return;
+  }
   if (e.target.id === 'cloudForm') {
     e.preventDefault(); const fd = new FormData(e.target); const err = document.getElementById('cloudErr'); err.textContent = 'Signing in…';
     try { const j = await Cloud.signIn(fd.get('code').trim(), fd.get('name').trim(), fd.get('pin').trim()); sess = { pid: j.person_id }; saveSess(); location.hash = ''; location.reload(); }

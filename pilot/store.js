@@ -132,11 +132,11 @@ function seedSops() {
     k('Do not disturb sign', 'Letrero de no molestar', 'dnd do not disturb no molestar sign letrero', 'Do not knock. Tap DND on the room. If the sign is still up after 2:00 PM, tell the front desk so they can call the guest. After 2 days in a row, the manager does a welfare check.', 'No toque la puerta. Marque DND en el cuarto. Si el letrero sigue después de las 2:00 PM, avise a recepción para que llamen al huésped. Después de 2 días seguidos, el gerente revisa que todo esté bien.'),
   ];
 }
-// Pilot rooms: 4 floors. Credits: checkout 1.0, stayover 0.5. Minutes: checkout 30, stayover 15.
+import { roomNumbers } from './hotelmap.js';
+// Pilot rooms: the real 117 rooms on 4 floors. Credits: checkout 1.0, stayover 0.5. Minutes: checkout 30, stayover 15.
 function seedRooms() {
-  const out = []; const kinds = ['co', 'so', 'co', 'vc', 'so', 'co', 'so', 'vc', 'co', 'so', 'co', 'ooo'];
-  for (let f = 1; f <= 4; f++) for (let n = 1; n <= 12; n++) out.push({ no: `${f}${String(n).padStart(2, '0')}`, floor: f, kind: kinds[(n + f) % kinds.length] });
-  return out;
+  const kinds = ['co', 'so', 'co', 'vc', 'so', 'co', 'so', 'vc', 'co', 'so', 'co', 'ooo', 'vc', 'so'];
+  return roomNumbers().map((r, i) => ({ ...r, kind: kinds[i % kinds.length] }));
 }
 export const ROOM_KIND = { co: { en: 'Checkout', es: 'Salida', credit: 1, min: 30 }, so: { en: 'Stayover', es: 'Ocupado', credit: .5, min: 15 }, vc: { en: 'Vacant clean', es: 'Limpio', credit: 0, min: 0 }, ooo: { en: 'Out of order', es: 'Fuera de servicio', credit: 0, min: 0 } };
 
@@ -146,7 +146,7 @@ export class LocalStore {
     for (const k of ['jobs', 'candidates', 'drafts', 'dismissed', 'runs', 'alerts', 'log', 'tips', 'sops', 'rooms']) if (!Array.isArray(this.db[k])) this.db[k] = [];
     this.save();
   }
-  save() { if (this.cloud) return; try { localStorage.setItem(KEY, JSON.stringify(this.db)); } catch (e) { console.warn('save failed', e); } }
+  save() { if (this.cloud) { this.hook?.('hiring'); return; } try { localStorage.setItem(KEY, JSON.stringify(this.db)); } catch (e) { console.warn('save failed', e); } }
   reset() { this.db = seed(); this.save(); }
   get d() { return this.db; }
 
@@ -191,8 +191,18 @@ export class LocalStore {
     const seenBasic = new Set();
     return this.db.tasks
       .filter(t => t.published && ((t.role_id && p.roles.includes(t.role_id)) || t.person_id === pid))
+      .filter(t => this.inWindow(t))
       .filter(t => !t.basic || (!seenBasic.has(t.title_en) && seenBasic.add(t.title_en)))
       .sort((a, b) => IMPORTANCE[a.importance].order - IMPORTANCE[b.importance].order || WHEN[a.when].order - WHEN[b.when].order);
+  }
+  // Every scheduled task can carry a time window and days. Outside them it is not shown and nothing is raised.
+  inWindow(t) {
+    if (t.window_from == null && t.window_to == null && !(t.days && t.days.length)) return true;
+    const parts = new Intl.DateTimeFormat('en-US', { timeZone: this.db.hotel.tz || 'America/Chicago', hour: 'numeric', minute: 'numeric', hour12: false, weekday: 'short' }).formatToParts(new Date());
+    const g = (k) => parts.find(x => x.type === k).value; const mins = (+g('hour') % 24) * 60 + +g('minute'); const day = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(g('weekday'));
+    if (t.days && t.days.length && !t.days.includes(day)) return false;
+    const a = t.window_from ?? 0, b = t.window_to ?? 1440;
+    return a <= b ? (mins >= a && mins < b) : (mins >= a || mins < b);
   }
   tasksForRole(rid) {
     return this.db.tasks.filter(t => t.role_id === rid)
