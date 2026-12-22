@@ -80,6 +80,7 @@ function vHome() {
     canSee('hiring') ? `<a class="row" href="#h">${I('users')}<div class="tx"><b>Hiring</b><span>Owner: ${esc(S.hiringOwner().name)} · ${S.d.candidates.filter(c => !['hired', 'not-now'].includes(c.stage)).length} active</span></div>${I('chev')}</a>` : '',
     inCloud() && canSee('today') ? `<a class="row" href="#m/lastnight">${I('doc')}<div class="tx"><b>Last night’s entry</b><span>${S.d.night ? 'Saved by the night auditor' : 'Not saved yet'}</span></div>${I('chev')}</a>` : '',
     inCloud() && canSee('today') ? `<a class="row" href="#s/reports">${I('send')}<div class="tx"><b>Night reports</b><span>${(S.d.reports || []).length} file${(S.d.reports || []).length === 1 ? '' : 's'} received for tonight</span></div>${I('chev')}</a>` : '',
+    inCloud() && canSee('today') ? `<a class="row" href="#m/roomslook">${I('bed')}<div class="tx"><b>Rooms to look at</b><span>Same problem 3 or more times in 90 days</span></div>${I('chev')}</a>` : '',
     inCloud() && canSee('today') ? `<a class="row" href="#m/upkeep">${I('broom')}<div class="tx"><b>Upkeep schedule</b><span>Linen, deep clean, laundry, kitchen, building, slow days</span></div>${I('chev')}</a>` : '',
     inCloud() && canSee('purchases') ? `<a class="row" href="#m/buy">${I('cart')}<div class="tx"><b>Purchases</b><span>Your suppliers and the cheapest price you typed</span></div>${I('chev')}</a>` : '',
     `<a class="row" href="#m/team">${I('users')}<div class="tx"><b>Team today</b><span>Who is in, who is out, extra people needed</span></div>${I('chev')}</a>`,
@@ -209,11 +210,17 @@ function decideItems() {
   if (canSee('hiring')) (S.d.drafts || []).filter(d => d.status === 'waiting' && d.kind === 'offer').forEach(d => { const c = S.cand(d.cand_id); push(2, 'doc', `Send the offer to ${c?.name || 'the candidate'}?`, `<div class="rosa"><div class="who">${I('doc')}Hiring · offer</div><p>Send the offer to ${esc(c?.name || 'the candidate')}?</p><p class="why">Rosa drafted it. Only you can send an offer or set pay.</p><div class="foot"><a class="btn pri" href="#h">Open and decide</a></div></div>`, d.id); });
   mine.filter(a => ['offer', 'missed-crit'].includes(a.kind)).forEach(a => push(2, a.kind === 'offer' ? 'doc' : 'alert', a.kind === 'offer' ? `Offer to approve: ${S.cand(a.cand_id)?.name || ''}` : 'A Critical task was missed', alertCard(a), a.id));
   if (canSee('today')) S.rosaFlags().slice(0, 4).forEach(x => push(2, x.icon, x.title, `<div class="rosa"><div class="who">${I(x.icon)}Rosa suggests</div><p>${esc(x.title)}</p><p class="why">${esc(x.why)}</p><div class="foot" style="display:grid;grid-template-columns:2fr 1fr 1fr"><a class="btn pri" href="#${x.go}">${esc(x.yes)}</a><button class="btn" data-dismiss="${esc(x.key)}">No</button><a class="btn" href="#${x.go}">Change</a></div></div>`, 'f' + x.key));
+  if (canSee('today')) {
+    (S.d.issues || []).filter(i => i.status === 'open').forEach(i => push(i.hazard ? 1 : 2, i.hazard ? 'alert' : 'bed', `Verify room ${i.room_no}: ${i.problem}`, issueCard(i), 'iss' + i.id));
+    (S.d.issues || []).filter(i => i.status === 'awaiting_explanation').forEach(i => push(3, 'bed', `Room ${i.room_no}: waiting for the housekeeper’s explanation`, `<div class="rosa"><div class="who">${I('bed')}Room ${esc(i.room_no)}</div><p>Cleaning mistake recorded</p><p class="why">Waiting for the housekeeper’s explanation. The explanation, decision and letter steps are not part of this pilot.</p></div>`, 'aw' + i.id));
+  }
+  mine.filter(a => a.kind === 'room-fault').forEach(a => push(a.level === 'hazard' ? 1 : 2, 'wrench', a.why || 'Room fault', alertCard(a), a.id));
   const ex = (S.d.extra || []).length; if (ex) push(2, 'broom', `${ex} room${ex === 1 ? '' : 's'} need${ex === 1 ? 's' : ''} an extra clean`, `<div class="rosa"><div class="who">${I('broom')}Extra clean</div><p>${ex} room${ex === 1 ? '' : 's'} need${ex === 1 ? 's' : ''} an extra clean</p><p class="why">Asked by the front desk. Housekeeping marks them done.</p><div class="foot"><a class="btn pri" href="#s/extra">Open the list</a></div></div>`, 'extra');
   if (canSee('today')) { const req = (S.d.upkeep || []).filter(i => i.required && upkState(i) === 'over'); if (req.length) push(2, 'alert', `${req.length} required upkeep job${req.length === 1 ? ' is' : 's are'} overdue`, `<div class="rosa"><div class="who">${I('alert')}Upkeep</div><p>${req.length} required job${req.length === 1 ? ' is' : 's are'} overdue</p><p class="why">${esc(req[0].task)}${req.length > 1 ? ' and more' : ''}. Required jobs never wait for a slow day.</p><div class="foot"><a class="btn pri" href="#m/upkeep">Open the schedule</a></div></div>`, 'reqover');
     const q = (S.d.upkeep || []).filter(i => !i.required && upkState(i) === 'over'); if (q.length) push(3, 'broom', `${q.length} upkeep job${q.length === 1 ? '' : 's'} past due`, `<div class="rosa"><div class="who">${I('broom')}Upkeep</div><p>${q.length} upkeep job${q.length === 1 ? '' : 's'} past due</p><p class="why">Rosa fits them into the next slow days.</p><div class="foot"><a class="btn pri" href="#m/upkeep">Open the schedule</a></div></div>`, 'qover'); }
   if (canSee('purchases')) { const o = oldPrices(); if (o.length) push(3, 'cart', `${o.length} price${o.length === 1 ? ' is' : 's are'} over 7 days old`, `<div class="rosa"><div class="who">${I('cart')}Purchases</div><p>${o.length} price${o.length === 1 ? ' is' : 's are'} over 7 days old</p><p class="why">${esc(o[0].name)}${o.length > 1 ? ' and more' : ''}. Check before you buy.</p><div class="foot"><a class="btn pri" href="#m/buy">Open purchases</a></div></div>`, 'oldp'); }
   mine.filter(a => ['ask', 'done'].includes(a.kind)).forEach(a => push(3, a.kind === 'ask' ? 'spark' : 'check', a.kind === 'ask' ? 'A question Rosa could not answer' : 'A task was finished', alertCard(a), a.id));
+  out.sort((a, b) => a.tier - b.tier);
   return out;
 }
 function vDecide() {
@@ -237,6 +244,10 @@ function vUpkeep() {
   const days = Array.from({ length: 7 }, (_, i) => new Date(Date.parse(bizDay() + 'T12:00:00Z') + (i + 1) * 864e5).toISOString().slice(0, 10));
   const plan = (sold) => { if (sold == null) return null; if (sold > 70) return { slow: false, n: 0 }; const spare = hk * 450 - 25 * sold - 60; return { slow: true, n: Math.max(0, Math.min(Math.floor(spare / 80), 6, hk * 2)) }; };
   const dueQ = att.filter(i => !i.required);
+  const firstSlow = days.map(d => ({ d, pl: plan(fc[d]) })).find(x => x.pl?.slow && x.pl.n > 0);
+  const picks = (n) => { const since = Date.now() - 90 * 864e5; const iss = S.d.issues || [], rh = S.d.rhist || [];
+    return S.d.rooms.filter(r => (r.status || (r.kind === 'ooo' ? 'ooo' : 'x')) !== 'ooo' && !iss.some(i => String(i.room_no) === String(r.no) && i.status !== 'closed')).map(r => { const weak = iss.filter(i => String(i.room_no) === String(r.no) && new Date(i.created_at) > since).length + rh.filter(h => String(h.room_no) === String(r.no) && h.kind === 'fault' && new Date(h.at) > since).length; const last = rh.find(h => String(h.room_no) === String(r.no) && h.kind === 'deep'); return { no: r.no, weak, last: last ? new Date(last.at).getTime() : 0 }; }).sort((a, b) => b.weak - a.weak || a.last - b.last || String(a.no).localeCompare(String(b.no))).slice(0, n); };
+  const pk = firstSlow ? picks(firstSlow.pl.n) : [];
   return `<div class="wrap in">${header({ back: '#m' })}<p class="eye">Run the hotel</p><h1>Upkeep schedule</h1>
   <div class="grid2"><div>
   <div class="rosa"><div class="who">${I('spark')}Rosa</div><p>${over ? `${over} job${over === 1 ? ' is' : 's are'} past due and ${soon} due soon.` : soon ? `Nothing is past due. ${soon} due soon.` : 'Everything is on schedule.'}</p><p class="why">Required jobs (safety, permits, fire) never wait for a slow day. Quality jobs go on slow days. The numbers are samples you can change.</p></div>
@@ -245,8 +256,8 @@ function vUpkeep() {
   <div class="stack">${days.map(d => { const sold = fc[d]; const pl = plan(sold); const lab = new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: '2-digit', day: '2-digit', timeZone: 'UTC' });
     return `<div class="row" style="cursor:default"><div class="tx"><b>${lab}</b><span>${pl ? (pl.slow ? (pl.n ? `Slow. Rosa plans ${pl.n} visit${pl.n === 1 ? '' : 's'}, about ${Math.round(pl.n * 80 / 60 * 10) / 10} hours` : 'Slow, but no spare time after the buffer') : 'Busy. No upkeep visits') : 'Rooms expected not typed yet'}</span></div><input class="inp" style="width:92px;min-height:44px;text-align:center;padding:0 8px" type="number" inputmode="numeric" min="0" max="117" placeholder="–" data-fc="${d}" value="${sold ?? ''}" ${can ? '' : 'disabled'} aria-label="Rooms expected ${lab}"></div>`; }).join('')}</div>
   ${dueQ.length ? `<p style="margin:12px 0 0;color:var(--muted);font-size:14px">First in line for slow days: ${dueQ.slice(0, 3).map(i => esc(i.task)).join('; ')}.</p>` : ''}
-  <p style="margin:8px 0 0;color:var(--muted);font-size:13px">Which rooms get the deep clean comes from room history, which is not switched on in this pilot yet.</p></div>
-  <h2>Not on this list</h2><div class="card" style="color:var(--muted);font-size:14px"><p style="margin:0 0 8px">Linen count in each room at checkout, and the desk linen count at each handover: already daily tasks.</p><p style="margin:0 0 8px">Deep clean and maintenance after a room was out of order for 2 or more days: waits for room history.</p><p style="margin:0">Pool water test times: the permit sets them. Confirm with Metro Health first.</p></div>
+  ${pk.length ? `<h2 style="font-size:14px">Rosa would pick for ${new Date(firstSlow.d + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: '2-digit', day: '2-digit', timeZone: 'UTC' })}</h2><div class="stack">${pk.map(x => `<div class="row" style="cursor:default">${I('bed')}<div class="tx"><b>Room ${esc(x.no)}</b><span>${x.weak ? x.weak + ' problem' + (x.weak === 1 ? '' : 's') + ' in 90 days' : 'No problems recorded'} · ${x.last ? 'last deep clean ' + fmt(new Date(x.last).toISOString()).split(',')[0] : 'no deep clean recorded'}</span></div>${can ? `<button class="chip" data-deep="${esc(x.no)}">Done</button>` : ''}</div>`).join('')}</div><p style="margin:8px 0 0;color:var(--muted);font-size:13px">Rooms with the most problems first, then the longest since a deep clean. Check on the board that the room is empty and has no arrival in the next 24 hours.</p>` : ''}</div>
+  <h2>Not on this list</h2><div class="card" style="color:var(--muted);font-size:14px"><p style="margin:0 0 8px">Linen count in each room at checkout, and the desk linen count at each handover: already daily tasks.</p><p style="margin:0 0 8px">Deep clean and maintenance after a room was out of order for 2 or more days: the board does not keep out-of-order dates yet.</p><p style="margin:0">Pool water test times: the permit sets them. Confirm with Metro Health first.</p></div>
   </div><div>
   <h2 style="margin-top:0">Needs attention<span class="n">${att.length}</span></h2>
   <div class="stack">${att.map(i => jobCard(i, can)).join('') || '<div class="card" style="color:var(--muted)">Nothing is due or overdue.</div>'}</div>
@@ -283,6 +294,79 @@ function vBuy(itemId) {
   <p class="note">Rosa only knows prices you type. No supplier sign-in and no ordering.</p>
   </div></div></div>`;
 }
+
+
+// ---------- room problems: desk report, housekeeper check, management verify ----------
+const PROB_HK = ['Not clean', 'Hair or stains', 'Smell', 'Missing amenities'];
+const PROB_MT = ['AC or heat', 'Curtains', 'Plumbing', 'Hot water', 'Lock', 'TV'];
+const PROB_HZ = [['gm', 'Bugs'], ['mt', 'Mold or water'], ['mt', 'Electrical'], ['mt', 'Smoke or gas smell'], ['mt', 'Lock will not secure']];
+const CHECKS = ['AC or heat', 'TV', 'Curtains', 'Lights', 'Hot water'];
+let rp = null, fc = null;
+const issOpen = () => (S.d.issues || []).filter(i => i.status !== 'closed');
+const nameOf = (id) => S.person(id)?.name || 'Someone';
+const chipBtn = (on, attrs, label) => `<button type="button" class="chip" aria-pressed="${on ? 'true' : 'false'}" ${attrs}>${label}</button>`;
+
+function vRoomProb() {
+  rp ||= { step: 1, room: '', mv: null, moved: '', g: null, problem: null, hazard: false, file: null, busy: false };
+  const st = rp.step; const back = '#s';
+  let body = '';
+  if (st === 1) body = `<h1>Room problem</h1><p class="sub">A guest found a problem after check-in. Take care of the guest first.</p><label class="f">Which room?</label><input class="inp" data-rp="room" inputmode="numeric" maxlength="4" value="${esc(rp.room)}" placeholder="312"><div class="foot"><button class="btn pri" data-rpgo="2">Next</button></div>`;
+  if (st === 2) body = `<h1>Room ${esc(rp.room)}: move the guest first</h1><div class="lock" style="margin:16px 0">${I('lock')}<div><b>Move the guest to another room right now.</b><span>Never keep a guest in a room they call unsafe. If the hotel is full, call the GM: they decide within 15 minutes.</span></div></div>
+   <div class="chips">${chipBtn(rp.mv === 'moved', 'data-rpset="mv|moved"', 'Guest moved')}${chipBtn(rp.mv === 'empty', 'data-rpset="mv|empty"', 'Room was empty')}</div>
+   ${rp.mv === 'moved' ? `<label class="f">New room (optional)</label><input class="inp" data-rp="moved" inputmode="numeric" maxlength="4" value="${esc(rp.moved)}">` : ''}
+   <div class="foot"><button class="btn pri" data-rpgo="3" ${rp.mv ? '' : 'disabled'}>Next</button></div>`;
+  if (st === 3) body = `<h1>What is wrong?</h1><h2>Cleaning</h2><div class="chips">${PROB_HK.map(x => chipBtn(rp.problem === x, `data-rpprob="hk|${x}|0"`, x)).join('')}</div><h2>Repair</h2><div class="chips">${PROB_MT.map(x => chipBtn(rp.problem === x, `data-rpprob="mt|${x}|0"`, x)).join('')}</div>
+   <h2>Safety: the room goes out of order at once</h2><div class="chips">${PROB_HZ.map(([g, x]) => chipBtn(rp.problem === x, `data-rpprob="${g}|${x}|1"`, x)).join('')}</div><div class="foot"><button class="btn pri" data-rpgo="4" ${rp.problem ? '' : 'disabled'}>Next</button></div>`;
+  if (st === 4) body = rp.hazard
+    ? `<h1>Room ${esc(rp.room)} goes out of order</h1><div class="alert"><div class="who">${I('alert')}Safety</div><p>${esc(rp.problem)}</p><p class="why">Call maintenance or the manager on duty now. Call 911 if anyone is in danger. No photo is needed first.</p></div><div class="foot"><button class="btn pri" data-rpsend ${rp.busy ? 'disabled' : ''}>Block the room and tell management</button></div>`
+    : `<h1>Room ${esc(rp.room)}: take a photo</h1><p class="sub">${esc(rp.problem)}. Rosa tells maintenance if someone is on site. If not, the GM and Shelby are told, and they check it. Never leave the desk.</p>
+      <div class="lock" style="margin:16px 0">${I('lock')}<div><b>Photo of the room only</b><span>No guest, no ID, no bags or valuables in the picture.</span></div></div>
+      <label class="card" style="display:block;text-align:center;border-style:dashed"><b>${rp.file ? 'Photo ready: ' + esc(rp.file.name) : 'Take a photo'}</b><span style="display:block;color:var(--muted);font-size:13px;margin-top:4px">${rp.file ? 'Tap to change it' : 'Or choose one from the phone'}</span><input type="file" id="rpPhoto" accept="image/*" capture="environment" style="position:absolute;opacity:0;width:1px;height:1px"></label>
+      <div class="foot"><button class="btn pri" data-rpsend ${rp.busy ? 'disabled' : ''}>${rp.file ? 'Send to management' : 'Send without a photo'}</button></div>`;
+  return `<div class="wrap narrow in">${header({ back })}${body}</div>`;
+}
+
+function vOpenRooms() {
+  const open = issOpen(); const closed = (S.d.issues || []).filter(i => i.status === 'closed').length; const lab = { open: 'Held · waiting for management', awaiting_explanation: 'Cleaning mistake · waiting for the housekeeper’s explanation', repair: 'Repair · work order sent' };
+  return `<div class="wrap narrow in">${header({ back: '#s' })}<p class="eye">${S.today()}</p><h1>Open room problems</h1><p class="sub">Handed over from the last shift. The desk cannot clear these: a room stays blocked until it is cleaned again and checked, or the GM overrides.</p>
+  <div class="stack">${open.map(i => `<div class="card"><b>Room ${esc(i.room_no)} · ${esc(i.problem)}</b><span style="display:block;color:var(--muted);font-size:13px;margin-top:4px">${fmt(i.created_at)} · ${i.hazard ? 'Out of order' : 'Held dirty'} · ${esc(lab[i.status] || i.status)}${i.moved_to ? ` · guest moved to ${esc(i.moved_to)}` : ''}</span></div>`).join('') || '<div class="card" style="color:var(--muted)">No open room problems.</div>'}</div>
+  ${closed ? `<p class="note">${closed} closed. Not listed here.</p>` : ''}
+  <div class="foot"><a class="btn pri" href="#s/roomprob" data-rpnew>${I('alert')}New room problem</a></div></div>`;
+}
+function vOpenIssuesCard(p) {
+  if (!inCloud()) return ''; const n = issOpen().length;
+  return `<a class="row" href="#s/openrooms" style="margin-top:16px">${I('alert')}<div class="tx"><b>${T('Open room problems', 'Problemas de cuartos')}${n ? ` · ${n}` : ''}</b><span>${n ? T('Handed over from the last shift', 'Del turno anterior') : T('None open. Tap to report one.', 'Ninguno abierto.')}</span></div>${I('chev')}</a>`;
+}
+
+function vRoomCheck(no) {
+  fc ||= { no, items: [], bad: false, file: null, busy: false };
+  return `<div class="wrap narrow in">${header({ back: '#s' })}<p class="eye">Room ${esc(no)} is clean</p><h1>Does everything work?</h1>
+  <p class="sub">Check ${CHECKS.join(', ')}. Reporting a fault never counts against you.</p>
+  ${fc.bad ? `<h2>What is not working?</h2><div class="chips">${CHECKS.map(x => chipBtn(fc.items.includes(x), `data-fcitem="${x}"`, x)).join('')}</div>
+   <label class="card" style="display:block;text-align:center;border-style:dashed;margin-top:16px"><b>${fc.file ? 'Photo ready' : 'Add a photo (optional)'}</b><input type="file" id="fcPhoto" accept="image/*" capture="environment" style="position:absolute;opacity:0;width:1px;height:1px"></label>
+   <div class="foot"><button class="btn" data-fcbad="0">Back</button><button class="btn pri" data-fcsend ${fc.items.length && !fc.busy ? '' : 'disabled'}>Send report</button></div>`
+  : `<div class="stack"><button class="btn pri big" data-fcok>${I('check')}All working</button><button class="btn big" data-fcbad="1">${I('wrench')}Something is not working</button></div>`}</div>`;
+}
+
+function vRoomsLook() {
+  const since = Date.now() - 90 * 864e5; const cnt = {};
+  (S.d.issues || []).filter(i => new Date(i.created_at) > since).forEach(i => { const k = i.room_no + '|' + i.problem; cnt[k] = (cnt[k] || 0) + 1; });
+  (S.d.rhist || []).filter(h => h.kind === 'fault' && new Date(h.at) > since).forEach(h => (h.note || '').split(', ').forEach(x => { const k = h.room_no + '|' + x; cnt[k] = (cnt[k] || 0) + 1; }));
+  const rows = Object.entries(cnt).filter(([, n]) => n >= 3).sort((a, b) => b[1] - a[1]);
+  return `<div class="wrap narrow in">${header({ back: '#m' })}<p class="eye">Month end</p><h1>Rooms to look at</h1><p class="sub">A room with the same problem 3 or more times in 90 days. A plain list from room history.</p>
+  <div class="stack">${rows.map(([k, n]) => { const [r, x] = k.split('|'); return `<div class="row" style="cursor:default">${I('bed')}<div class="tx"><b>Room ${esc(r)}</b><span>${esc(x)} · ${n} times in 90 days</span></div></div>`; }).join('') || '<div class="card" style="color:var(--muted)">No room has the same problem 3 times yet.</div>'}</div></div>`;
+}
+
+function issueCard(i) {
+  const cleaner = i.cleaned_by ? nameOf(i.cleaned_by) : 'not recorded'; const lastClean = (S.d.rhist || []).find(h => h.room_no === i.room_no && h.kind === 'cleaned'); const since = (S.d.rhist || []).filter(h => h.room_no === i.room_no && new Date(h.at) > new Date(lastClean?.at || 0) && h.kind !== 'complaint').length;
+  const can = lvlOf('today') === 'do';
+  return `<div class="rosa"><div class="who">${I('bed')}Guest room complaint · room ${esc(i.room_no)}</div><p>${esc(i.problem)}</p>
+   <p class="why">Reported by ${esc(nameOf(i.reported_by))}, ${fmt(i.created_at)}. ${i.moved_to ? `Guest moved to ${esc(i.moved_to)}. ` : ''}Room held as ${i.hazard ? 'out of order' : 'dirty'}. Last cleaned by ${esc(cleaner)}${lastClean ? ', ' + fmt(lastClean.at) : ''}. ${since} other entr${since === 1 ? 'y' : 'ies'} in the room history since. Check before you decide: a repair or a guest-caused problem is not a cleaning mistake.</p>
+   ${i.photo_path ? `<img data-photo="${esc(i.photo_path)}" alt="Photo of the room" style="width:100%;max-height:260px;object-fit:cover;border-radius:12px;margin:8px 0;background:var(--surface-2)">` : '<p class="why">No photo was sent.</p>'}
+   ${can ? `<div class="foot" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px"><button class="btn pri" data-issue="${i.id}|cleaning_mistake">Cleaning mistake</button><button class="btn" data-issue="${i.id}|repair">Repair</button><button class="btn" data-issue="${i.id}|not_genuine">Not genuine</button></div><p class="why" style="font-size:13px">Cleaning mistake only records “waiting for the housekeeper’s explanation”. No notice is sent in this pilot.</p>` : ''}</div>`;
+}
+async function hydratePhotos() { for (const im of document.querySelectorAll('img[data-photo]:not([src])')) { try { im.src = await Cloud.signed(im.dataset.photo); } catch {} } }
+
 
 const sizeTxt = (n) => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
 const kindTxt = (m, f) => /pdf/.test(m || '') ? 'PDF' : /sheet|excel|csv/.test(m || '') || /\.(xlsx?|csv)$/i.test(f) ? 'Excel or CSV' : /image/.test(m || '') ? 'Photo or screenshot' : 'File';
@@ -375,6 +459,7 @@ function alertCard(a) {
   if (a.kind === 'safety') return `<div class="alert"><div class="who">${I('alert')}Safety</div><p>${esc(a.why || '')}</p><p class="why">${fmt(a.at)}. Safety alerts always reach every manager.</p>${a.ack ? '' : `<div class="foot"><button class="btn pri" data-ack="${a.id}">I’m on it</button></div>`}</div>`;
   if (a.kind === 'needs-talk') return `<div class="alert done"><div class="who">${I('users')}Needs to talk</div><p>${esc(who?.name)} asked for help before work.</p><p class="why">${fmt(a.at)}. No reason was asked. Please contact them privately.</p>${a.ack ? '' : `<div class="foot"><button class="btn" data-ack="${a.id}">I contacted them</button></div>`}</div>`;
   if (a.kind === 'absence') return `<div class="alert done"><div class="who">${I('users')}Out today</div><p>${esc(who?.name)}: ${a.label === 'medical' ? 'Medical (private)' : 'not coming in'}</p><p class="why">${fmt(a.at)}. Rosa’s protected-absence check is not switched on in this pilot. Do not write this up without checking with HR or counsel first.</p>${a.ack ? '' : `<div class="foot"><button class="btn" data-ack="${a.id}">Seen</button></div>`}</div>`;
+  if (a.kind === 'room-fault' || a.kind === 'room-issue') return `<div class="alert done"><div class="who">${I('wrench')}Room problem</div><p>${esc(a.why || '')}</p><p class="why">${fmt(a.at)}. ${a.route === 'maintenance' ? 'Sent to maintenance, who are on site.' : 'Maintenance is not on site, so management is told.'}</p>${a.ack ? '' : `<div class="foot"><button class="btn pri" data-ack="${a.id}">I’ll handle it</button></div>`}</div>`;
   if (a.kind === 'ask') return `<div class="alert done"><div class="who">${I('spark')}Missing procedure</div><p>“${esc(a.q)}”</p><p class="why">${esc(who?.name)} asked Rosa and it isn’t in the hotel’s procedures yet. ${fmt(a.at)}.</p>${a.ack ? '' : `<div class="foot"><button class="btn" data-ack="${a.id}">Noted</button></div>`}</div>`;
   if (a.kind === 'offer') { const c = S.cand(a.cand_id); return `<div class="alert done"><div class="who">${I('doc')}Offer to approve</div><p>${esc(c?.name)}</p><p class="why">${esc(who?.name)} wants to make an offer. Offers always come to you.</p>${a.ack ? '' : `<div class="foot"><a class="btn pri" href="#h/cand/${a.cand_id}">Read and approve</a></div>`}</div>`; }
   const done = a.kind === 'done';
@@ -544,7 +629,7 @@ function vStaffHome() {
   <p class="eye">${T('Today', 'Hoy')} · ${doneN} / ${tasks.length}</p>
   <h1>${T('Hi', 'Hola')}, ${esc(p.name)}.</h1>
   ${next ? `<button class="btn pri big" data-start="${next.id}">${I('chev')}${T('Start', 'Empezar')}: ${esc(tt(next, 'title'))}</button>` : `<div class="rosa"><div class="who">${I('check')}${T('All done', 'Todo listo')}</div><p>${T('Every task is done. Thank you.', 'Todas las tareas están listas. Gracias.')}</p></div>`}
-  ${!sess.practice && isDesk(p) ? vBefore(p) : ''}
+  ${!sess.practice && isDesk(p) ? vBefore(p) + vOpenIssuesCard(p) : ''}
   ${!sess.practice && isNight(p) ? vImOk(p) : ''}
   <a class="row" href="#s/ask" style="margin-top:16px">${I('spark')}<div class="tx"><b>${T('Ask Rosa how', 'Pregunte a Rosa cómo')}</b><span>${T('Answers from this hotel’s procedures', 'Respuestas de los procedimientos del hotel')}</span></div>${I('chev')}</a>
   ${(() => { const rs = S.roomsFor(p.id); if (!S.isHk(p) || !rs.length || S.d.plan.day !== S.today()) return '';
@@ -753,13 +838,16 @@ function render() {
     else if (parts[1] === 'extra') html = vExtra();
     else if (parts[1] === 'night') html = vNight();
     else if (parts[1] === 'reports') html = vReports();
+    else if (parts[1] === 'roomprob') html = vRoomProb();
+    else if (parts[1] === 'openrooms') html = vOpenRooms();
+    else if (parts[1] === 'check') html = vRoomCheck(parts[2]);
     else if (parts[1] === 'task') html = vStep(parts[2], parts[3]);
     else if (parts[1] === 'ask') html = vAsk();
     else if (parts[1] === 'done') html = vDone(parts[2]);
     else html = vStaffHome();
   } else {
     const v = parts[1];
-    html = v === 'lastnight' ? `<div class="wrap narrow in">${header({ back: '#m' })}<h1>Last night’s entry</h1>${vNightSummary()}</div>` : v === 'tip' ? `<div class="wrap narrow in">${header({ back: '#m' })}<h1>Today’s best practice</h1>${(() => { const tip = S.tipFor(me().id); return tip ? `<div class="rosa"><div class="who">${I('light')}Knowledge corner</div><p>${esc(tip.en)}</p><p class="why">${esc(tip.why)} Source: ${esc(tip.source)}.</p></div>` : '<div class="card">No tip today.</div>'; })()}</div>` : v === 'upkeep' ? vUpkeep() : v === 'buy' ? vBuy(parts[2]) : v === 'board' ? vBoard('#m') : v === 'team' ? vTeam() : v === 'access' ? (parts[2] === 'history' ? vAccessHistory() : vAccess()) : v === 'roles' ? vRoles() : v === 'role' ? vRole(parts[2]) : v === 'task' ? vTask(parts[2], parts[3]) : v === 'people' ? vPeople() : v === 'person' ? vPerson(parts[2]) : v === 'alerts' ? vAlerts() : v === 'settings' ? vSettings() : v === 'practice' ? vPractice() : v === 'rooms' ? vRooms() : vHome();
+    html = v === 'roomslook' ? vRoomsLook() : v === 'lastnight' ? `<div class="wrap narrow in">${header({ back: '#m' })}<h1>Last night’s entry</h1>${vNightSummary()}</div>` : v === 'tip' ? `<div class="wrap narrow in">${header({ back: '#m' })}<h1>Today’s best practice</h1>${(() => { const tip = S.tipFor(me().id); return tip ? `<div class="rosa"><div class="who">${I('light')}Knowledge corner</div><p>${esc(tip.en)}</p><p class="why">${esc(tip.why)} Source: ${esc(tip.source)}.</p></div>` : '<div class="card">No tip today.</div>'; })()}</div>` : v === 'upkeep' ? vUpkeep() : v === 'buy' ? vBuy(parts[2]) : v === 'board' ? vBoard('#m') : v === 'team' ? vTeam() : v === 'access' ? (parts[2] === 'history' ? vAccessHistory() : vAccess()) : v === 'roles' ? vRoles() : v === 'role' ? vRole(parts[2]) : v === 'task' ? vTask(parts[2], parts[3]) : v === 'people' ? vPeople() : v === 'person' ? vPerson(parts[2]) : v === 'alerts' ? vAlerts() : v === 'settings' ? vSettings() : v === 'practice' ? vPractice() : v === 'rooms' ? vRooms() : vHome();
   }
   $app.innerHTML = html;
   if (document.getElementById('sig')) initSig();
@@ -785,6 +873,20 @@ document.addEventListener('click', async (e) => {
     if (d.abs === 'nowords') { fitStep = 'noreason'; render(); return; }
     S.hook?.('absence', { kind, note }); S.notify({ kind: 'absence', person_id: sess.pid, to: S.lead()?.id, label: kind }); S.setAttendance(sess.pid, 'out'); S.d.fitToday = 'absent'; S.d.absKind = kind === 'medical' ? 'medical' : (note ? 'words' : 'none'); fitStep = 'main'; window.__absNote = ''; render(); return;
   }
+  if (d.rpgo) { if (d.rpgo === '2' && !S.d.rooms.some(r => String(r.no) === String(rp.room).trim())) { toast('That room number is not in this hotel'); return; } rp.room = String(rp.room).trim(); rp.step = +d.rpgo; render(); return; }
+  if (d.rpset) { const [k, v] = d.rpset.split('|'); rp[k] = v; render(); return; }
+  if (d.rpprob) { const [g, x, h] = d.rpprob.split('|'); Object.assign(rp, { g, problem: x, hazard: h === '1' }); render(); return; }
+  if ('rpnew' in d) { rp = null; return; }
+  if ('rpsend' in d) { if (rp.busy) return; rp.busy = true; render(); try { let photo = null; if (rp.file && !rp.hazard) photo = await Cloud.photo(S, rp.file);
+      await Cloud.rpc('report_room_issue', { p_room: rp.room, p_group: rp.g, p_problem: rp.problem, p_hazard: rp.hazard, p_moved: rp.mv === 'moved' ? rp.moved : '', p_verify: photo ? 'desk_photo' : 'gm', p_photo: photo });
+      S.setRoomStatus(rp.room, rp.hazard ? 'ooo' : 'dirty'); toast(rp.hazard ? 'Room blocked as out of order. Management is told.' : 'Sent. The room is held as dirty.'); rp = null; await Cloud.pull(S); go('s/openrooms'); } catch (x) { toast(x.message); rp.busy = false; } render(); return; }
+  if (d.fcitem) { fc.items = fc.items.includes(d.fcitem) ? fc.items.filter(x => x !== d.fcitem) : [...fc.items, d.fcitem]; render(); return; }
+  if ('fcbad' in d) { fc.bad = d.fcbad === '1'; render(); return; }
+  if ('fcok' in d) { fc = null; toast('Thank you. Room recorded as working.'); go('s'); return; }
+  if ('fcsend' in d) { if (fc.busy) return; fc.busy = true; render(); try { const photo = fc.file ? await Cloud.photo(S, fc.file) : null; await Cloud.rpc('report_room_fault', { p_room: fc.no, p_items: fc.items.join(', '), p_photo: photo }); toast('Reported to maintenance. Thank you.'); fc = null; await Cloud.pull(S); go('s'); } catch (x) { toast(x.message); fc.busy = false; } render(); return; }
+  if (d.issue) { const [id, out] = d.issue.split('|'); try { await Cloud.rpc('decide_room_issue', { p_id: id, p_outcome: out }); const iss = (S.d.issues || []).find(i => i.id === id); S.d.alerts.filter(a => a.kind === 'room-issue' && !a.ack && String(a.room) === String(iss?.room_no)).forEach(a => S.ack(a.id));
+      await Cloud.pull(S); toast(out === 'cleaning_mistake' ? 'Recorded. Waiting for the housekeeper’s explanation.' : out === 'repair' ? 'Repair sent to maintenance. No notice.' : 'Closed. Not genuine.'); } catch (x) { toast(x.message); } render(); return; }
+  if (d.deep) { await Cloud.up('room_history', [{ hotel_id: await Cloud.hotelId(), room_no: d.deep, kind: 'deep', person_id: Cloud.pid }]).catch(x => toast(x.message)); await Cloud.pull(S); render(); toast('Deep clean recorded'); return; }
   if (d.upkdone) { await Cloud.req('/rest/v1/upkeep_items?id=eq.' + d.upkdone, { method: 'PATCH', body: JSON.stringify({ last_done: bizDay() }) }).catch(x => toast(x.message)); await Cloud.pull(S); render(); toast('Marked done today'); return; }
   if (d.extradone) { S.d.extra = (S.d.extra || []).filter(x => x.id !== d.extradone); S.hook?.('extradone', d.extradone); render(); toast('Marked done. The head housekeeper inspects it.'); return; }
   if (d.imok !== undefined) { S.hook?.('imok', { spot: window.__okpos ? `${window.__okpos.x}%,${window.__okpos.y}px` : '' }); (S.d.imok ||= []).unshift({ person_id: sess.pid, at: new Date().toISOString() }); window.__okpos = null; navigator.vibrate?.(80); toast('Thank you. Next check in 30 minutes.'); render(); return; }
@@ -801,7 +903,7 @@ document.addEventListener('click', async (e) => {
   }
   if (d.win !== undefined) { const [a, bb] = d.win.split('|'); draft.window_from = a === '' ? null : +a; draft.window_to = bb === '' ? null : +bb; render(); return; }
   if (d.days) { draft.days = d.days === 'wk' ? [1, 2, 3, 4, 5] : null; render(); return; }
-  if (d.rs) { const r = S.d.rooms.find(x => x.no === d.rs); const cur = r.status || (r.kind === 'ooo' ? 'ooo' : r.kind === 'vc' ? 'ready' : 'dirty'); S.setRoomStatus(d.rs, window.__ooo ? (cur === 'ooo' ? 'dirty' : 'ooo') : NEXT_RS[cur]); render(); return; }
+  if (d.rs) { const r = S.d.rooms.find(x => x.no === d.rs); const cur = r.status || (r.kind === 'ooo' ? 'ooo' : r.kind === 'vc' ? 'ready' : 'dirty'); const nxt = window.__ooo ? (cur === 'ooo' ? 'dirty' : 'ooo') : NEXT_RS[cur]; S.setRoomStatus(d.rs, nxt); if (inCloud() && nxt === 'ready' && S.isHk(me()) && !window.__ooo) { Cloud.hotelId().then(hid => Cloud.up('room_history', [{ hotel_id: hid, room_no: String(d.rs), kind: 'cleaned', person_id: Cloud.pid }])).catch(() => {}); fc = null; go('s/check/' + d.rs); } render(); return; }
   if ('oooMode' in d) { window.__ooo = !window.__ooo; b.setAttribute('aria-pressed', window.__ooo); b.textContent = window.__ooo ? 'Tap a room to mark it out of order' : 'Mark a room out of order'; return; }
   if (d.att) { const [pid, st] = d.att.split('|'); S.setAttendance(pid, st); render(); return; }
   if (d.acc) { const [pid, area, l] = d.acc.split('|'); ((S.d.access ||= {})[pid] ||= {}); if (l === 'off') delete S.d.access[pid][area]; else S.d.access[pid][area] = l; S.hook?.('access', { pid, area, level: l === 'off' ? null : l }); render(); toast('Saved and dated'); return; }
@@ -883,6 +985,7 @@ document.addEventListener('click', async (e) => {
 
 document.addEventListener('input', (e) => {
   const el = e.target;
+  if (el.dataset.rp !== undefined && rp) { rp[el.dataset.rp] = el.value; return; }
   if (el.dataset.f && draft) { draft[el.dataset.f] = el.value || (el.dataset.f === 'owner_person_id' ? null : ''); if (el.tagName === 'SELECT') render(); }
   if (el.dataset.step !== undefined && draft) {
     const s = draft.steps[+el.dataset.step]; const f = el.dataset.sf;
@@ -897,6 +1000,8 @@ document.addEventListener('input', (e) => {
 
 document.addEventListener('change', async (e) => {
   const el = e.target;
+  if (el.id === 'rpPhoto' && rp) { rp.file = el.files[0] || null; render(); return; }
+  if (el.id === 'fcPhoto' && fc) { fc.file = el.files[0] || null; render(); return; }
   if (el.dataset.fc) { const n = Math.min(117, Math.max(0, parseInt(el.value))); if (isNaN(n)) return; await Cloud.up('upkeep_forecast', [{ hotel_id: await Cloud.hotelId(), day: el.dataset.fc, rooms_sold: n }], 'hotel_id,day').catch(x => toast(x.message)); await Cloud.pull(S); render(); return; }
   if (el.dataset.upkevery) { const n = Math.min(800, Math.max(1, parseInt(el.value))); if (isNaN(n)) return; await Cloud.req('/rest/v1/upkeep_items?id=eq.' + el.dataset.upkevery, { method: 'PATCH', body: JSON.stringify({ every_days: n }) }).catch(x => toast(x.message)); await Cloud.pull(S); render(); toast('Saved'); return; }
   if (el.id === 'reportFiles' || el.id === 'reportPhoto') {
@@ -981,3 +1086,5 @@ function startCloud() {
   }
   render();
 })();
+
+{ const _r = render; render = function () { _r(); hydratePhotos(); }; }

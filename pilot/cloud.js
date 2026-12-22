@@ -44,7 +44,7 @@ export const Cloud = {
   // Pull what this person may see into the store. Returns true if anything changed.
   async pull(S) {
     const today = new Date().toLocaleDateString('en-CA', { timeZone: S.db.hotel?.tz || 'America/Chicago' });
-    const [prof, hotels, roles, pr, tasks, dir, people, runs, alerts, acc, hts, hist, rms, att, nen, nou, imok, jobs, cands, drafts, fit, ecl, dly, rpt, upk, fcs, sup, bit, prq, absn, pxa] = await Promise.all([
+    const [prof, hotels, roles, pr, tasks, dir, people, runs, alerts, acc, hts, hist, rms, att, nen, nou, imok, jobs, cands, drafts, fit, ecl, dly, rpt, upk, fcs, sup, bit, prq, absn, pxa, iss, rhs] = await Promise.all([
       this.rpc('my_profile'),
       this.get('hotels?select=id,name,tz,hours,bar_open&limit=1'),
       this.get('roles?select=id,name_en,name_es,team,icon,shift,backup_person_id,dashboard,work_text_en,work_text_es&limit=200'),
@@ -76,13 +76,15 @@ export const Cloud = {
       this.get('price_quotes?select=id,item_id,supplier_id,pack_qty,pack_price,getting,checked_at&order=checked_at.desc&limit=600'),
       this.get(`absences?select=kind,note&person_id=eq.${this.pid}&day=eq.${today}&limit=1`),
       this.get('person_extra_access?select=person_id,area,level&limit=500'),
+      this.get('room_issues?select=id,room_no,group_kind,problem,hazard,moved_to,verify_by,photo_path,status,outcome,reported_by,cleaned_by,created_at&order=created_at.desc&limit=200'),
+      this.get('room_history?select=id,room_no,kind,person_id,note,photo_path,at&order=at.desc&limit=800'),
     ]);
     this.prof = prof;
     const full = new Map(people.map(p => [p.id, p]));
     const byPerson = {}; pr.forEach(x => (byPerson[x.person_id] ||= []).push(x.role_id));
     const next = {
       hotel: { ...(S.db.hotel || {}), name: hotels[0]?.name || 'Hotel', tz: hotels[0]?.tz || 'America/Chicago', hours: hotels[0]?.hours, bar_open: !!hotels[0]?.bar_open },
-      reports: rpt, upkeep: upk, forecast: fcs, suppliers: sup, buys: bit, quotes: prq,
+      reports: rpt, issues: iss, rhist: rhs, upkeep: upk, forecast: fcs, suppliers: sup, buys: bit, quotes: prq,
       roles: roles.map(r => ({ ...r, backup_person_id: r.backup_person_id || '' })),
       people: dir.map(d => ({ id: d.id, name: d.name, lang: full.get(d.id)?.lang || d.lang, lead: d.is_lead, owner: !!full.get(d.id)?.is_owner, roles: byPerson[d.id] || [], pin: '', })),
       me: { owner: !!prof.owner, access: { ...(prof.access || {}), ...Object.fromEntries(pxa.filter(x => x.person_id === this.pid).map(x => [x.area, x.level])) }, hiring_tasks: prof.hiring_tasks || [] },
@@ -175,6 +177,14 @@ export const Cloud = {
     if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.message || 'Upload failed'); }
     await this.up('report_files', [{ hotel_id: hid, day, filename: file.name, path, mime: file.type || null, size_bytes: file.size, source, uploaded_by: this.pid }]);
   },
+  async photo(S, file) {
+    const hid = await this.hotelId(); const day = bizDay(S.db.hotel?.tz); const ext = (file.type.split('/')[1] || 'jpg').replace(/[^a-z0-9]/gi, ''); const path = `${hid}/${day}/${crypto.randomUUID()}.${ext}`;
+    const send = () => fetch(`${URL_}/storage/v1/object/room-photos/${path}`, { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + this.tok.access_token, 'Content-Type': file.type || 'image/jpeg' }, body: file });
+    let r = await send(); if (r.status === 401) { await this.refresh(); r = await send(); }
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.message || 'Photo upload failed'); }
+    return path;
+  },
+  async signed(path) { const j = await this.req('/storage/v1/object/sign/room-photos/' + path, { method: 'POST', body: JSON.stringify({ expiresIn: 300 }) }); return URL_ + '/storage/v1' + j.signedURL; },
   _hid: null,
   async hotelId() { if (!this._hid) this._hid = (await this.get('hotels?select=id&limit=1'))[0].id; return this._hid; },
 };
