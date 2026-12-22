@@ -1,4 +1,4 @@
-// Omex shared database client. Plain fetch, no libraries.
+// Shared database client. Plain fetch, no libraries.
 // Cloud mode keeps data in memory only (never in the practice data saved on the device),
 // pulls the signed-in person's rows every few seconds, and pushes changes made by management.
 

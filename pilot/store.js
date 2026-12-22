@@ -1,4 +1,6 @@
-// Omex pilot data layer.
+// Pilot data layer.
+// The app's displayed name lives in one place: change APP_NAME to rename it everywhere.
+export const APP_NAME = 'Hotel';
 // Everything the app shows is data: roles, tasks, steps, people, routing.
 // Today it saves in this browser (LocalStore). The same interface will talk to the
 // shared database once it exists, so the screens do not change.
@@ -404,7 +406,7 @@ export class LocalStore {
     this.db.roles.forEach(r => { const l = this.roleLoad(r.id);
       if (l.minutes > 408) add({ key: 'load-' + r.id, icon: 'alert', title: `${r.name_en}: tasks fill ${Math.round(l.minutes / 4.8)}% of the shift.`, why: 'Over 85% leaves no room for the real work. Move something to Normal or another role.', yes: 'Open the role', go: 'm/role/' + r.id });
       if (l.crit > 5) add({ key: 'crit-' + r.id, icon: 'flag', title: `${r.name_en} has ${l.crit} Critical tasks.`, why: 'Keep Critical for what truly can’t wait, or staff stop trusting the word.', yes: 'Open the role', go: 'm/role/' + r.id });
-      if (!r.dashboard && r.id !== 'r_hr' && !this.db.people.some(p => p.roles.includes(r.id))) add({ key: 'empty-' + r.id, icon: 'users', title: `No one holds ${r.name_en} yet.`, why: 'Its tasks reach nobody. Give the role to a person, or start hiring for it.', yes: 'Start hiring', go: 'h/job/new/' + r.id });
+      if (!r.dashboard && r.id !== 'r_hr' && !this.db.people.some(p => p.roles.includes(r.id)) && !(this.db.daily || []).some(d => d.role_id === r.id)) add({ key: 'empty-' + r.id, icon: 'users', title: `No one holds ${r.name_en} yet.`, why: 'Its tasks reach nobody. Give the role to a person, or start hiring for it.', yes: 'Start hiring', go: 'h/job/new/' + r.id });
     });
     return out;
   }
@@ -413,7 +415,7 @@ export class LocalStore {
   exportJSON() { return JSON.stringify(this.db); }
   importJSON(txt) {
     const d = JSON.parse(txt);
-    if (!d || !Array.isArray(d.roles) || !Array.isArray(d.tasks) || !Array.isArray(d.people)) throw new Error('Not an Omex file');
+    if (!d || !Array.isArray(d.roles) || !Array.isArray(d.tasks) || !Array.isArray(d.people)) throw new Error('Not a ' + APP_NAME + ' file');
     this.db = { runs: [], alerts: [], log: [], tips: [], ...d }; this.save();
   }
   audit(kind, what) { this.db.log.unshift({ at: new Date().toISOString(), kind, what }); this.db.log = this.db.log.slice(0, 200); }

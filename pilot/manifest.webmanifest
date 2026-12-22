@@ -1,6 +1,6 @@
 {
-  "name": "Omex Hospitality",
-  "short_name": "Omex",
+  "name": "Hotel",
+  "short_name": "Hotel",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

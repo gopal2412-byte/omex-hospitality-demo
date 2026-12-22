@@ -1,10 +1,11 @@
 import { P } from './icons.js';
 import { Cloud } from './cloud.js';
 import { roomNumbers, slotOf, directions } from './hotelmap.js';
-import { LocalStore, setCloudMode, IMPORTANCE, WHEN, STEP_TYPES, lockFor, ROOM_KIND } from './store.js';
+import { LocalStore, APP_NAME, setCloudMode, IMPORTANCE, WHEN, STEP_TYPES, lockFor, ROOM_KIND } from './store.js';
 
 const S = new LocalStore();
 window.__S = S;
+document.title = APP_NAME;
 const $app = document.getElementById('app');
 const I = (k, c = '') => `<svg class="i ${c}" viewBox="0 0 24 24" aria-hidden="true">${P[k] || P.circle}</svg>`;
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -50,7 +51,7 @@ function header(opts = {}) {
     ? `<button class="sos" data-act="sos">SOS</button>`
     : `${p ? `<button class="pill" data-act="signout">${esc(p.name)} · ${T('Sign out', 'Salir')}</button>` : ''}`;
   const left = opts.back ? `<a class="iconbtn" href="${opts.back}" aria-label="Back">${I('left')}</a>` : (opts.staff ? `<div class="lang"><button class="${L() === 'en' ? 'on' : ''}" data-lang="en">EN</button><button class="${L() === 'es' ? 'on' : ''}" data-lang="es">ES</button></div>` : '');
-  return `<header class="app"><div class="l">${left}</div><button class="logo" data-act="home" aria-label="Home"><img src="logo.png" alt="Omex"></button><div class="r">${right}</div></header>`;
+  return `<header class="app"><div class="l">${left}</div><button class="logo" data-act="home" aria-label="Home"><img src="logo.png" alt="${APP_NAME}"></button><div class="r">${right}</div></header>`;
 }
 
 // ---------- sign in ----------
