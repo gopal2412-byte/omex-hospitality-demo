@@ -115,14 +115,14 @@ function vAccess() {
   <div class="foot" style="margin:0 0 8px"><a class="btn" href="#m/access/history">${I('doc')}Access history</a></div>
   ${people.map(card).join('') || '<div class="card">Add a person first, then set their access here.</div>'}</div>`;
 }
-const RS = { dirty: { en: 'Dirty', es: 'Sucio' }, cleaning: { en: 'Cleaning', es: 'Limpiando' }, ready: { en: 'Clean · ready', es: 'Limpio' }, check: { en: 'Waiting for check', es: 'Esperando revisión' }, ooo: { en: 'Out of order', es: 'Fuera de servicio' } };
-const NEXT_RS = { dirty: 'cleaning', cleaning: 'ready', ready: 'dirty', check: 'dirty', ooo: 'dirty' };
+const RS = { dirty: { en: 'Dirty', es: 'Sucio' }, cleaning: { en: 'Cleaning', es: 'Limpiando' }, unknown: { en: 'Not known', es: 'No se sabe' }, ready: { en: 'Clean · ready', es: 'Limpio' }, check: { en: 'Waiting for check', es: 'Esperando revisión' }, ooo: { en: 'Out of order', es: 'Fuera de servicio' } };
+const NEXT_RS = { dirty: 'cleaning', cleaning: 'ready', ready: 'dirty', check: 'dirty', ooo: 'dirty', unknown: null };
 function vBoard(back) {
   const rooms = S.d.rooms; const st = (r) => rstat(r);
   const n = (k) => rooms.filter(r => st(r) === k).length; const floors = [...new Set(rooms.map(r => r.floor))].sort();
   return `<div class="wrap in">${header({ back, staff: false })}<p class="eye">${S.today()} · ${T('Live', 'En vivo')}</p><h1>${T('Before you open', 'Antes de abrir')}</h1>
   <p class="sub">${T('One board for front desk, housekeeping, maintenance and management. Tap a room to change it.', 'Un tablero para recepción, limpieza, mantenimiento y gerencia. Toque un cuarto para cambiarlo.')}</p>
-  <div class="stats"><div><b>${n('ready')}</b><span>${T('Clean · ready', 'Limpio')}</span></div><div><b>${n('dirty') + n('cleaning') + n('check')}</b><span>${T('Dirty', 'Sucio')}</span></div><div><b>${n('ooo')}</b><span>${T('Out of order', 'Fuera')}</span></div></div>
+  <div class="stats"><div><b>${n('ready')}</b><span>${T('Clean · ready', 'Limpio')}</span></div><div><b>${n('dirty') + n('cleaning') + n('check')}</b><span>${T('Dirty', 'Sucio')}</span></div><div><b>${n('ooo')}</b><span>${T('Out of order', 'Fuera')}</span></div>${n('unknown') ? `<div><b>${n('unknown')}</b><span>${T('Not known', 'No se sabe')}</span></div>` : ''}</div>
   ${floors.map(f => `<h2>${T('Floor', 'Piso')} ${f}</h2><div class="chips">${rooms.filter(r => r.floor === f).map(r => `<button class="chip" style="flex-direction:column;gap:0;min-width:84px;padding:8px 12px;${st(r) === 'ooo' ? 'border-style:dashed;color:var(--muted)' : ''}" aria-pressed="${st(r) === 'ready'}" data-rs="${r.no}"><b>${r.no}</b><span style="font-size:12px;font-weight:500">${esc(RS[st(r)][L()])}</span></button>`).join('')}</div>`).join('')}
   <p class="note">${T('Tap cycles Dirty, Cleaning, Clean. Hold the Out of order button below for a broken room.', 'Un toque cambia Sucio, Limpiando, Limpio.')}</p>
   <div class="foot"><button class="btn" data-ooo-mode>${I('wrench')}${T('Mark a room out of order', 'Marcar cuarto fuera de servicio')}</button></div></div>`;
@@ -146,7 +146,7 @@ const tzNow = () => { const parts = new Intl.DateTimeFormat('en-US', { timeZone:
 const nightNow = () => window.__forceNight || (tzNow().h >= 23 || tzNow().h < 7);
 const bizDay = () => new Date(Date.now() - 7 * 3600e3).toLocaleDateString('en-CA', { timeZone: S.d.hotel.tz || 'America/Chicago' });
 const heldOf = (no) => { const a = [...(S.d.hold || []), ...(S.d.deskIssues || [])].filter(i => String(i.room_no) === String(no)); return a.length ? (a.some(i => i.hazard) ? 'ooo' : 'dirty') : null; };
-const rstat = (r) => { const base = r.status || (r.kind === 'ooo' ? 'ooo' : r.kind === 'vc' ? 'ready' : 'dirty'); return base === 'ready' ? (heldOf(r.no) || base) : base; };
+const rstat = (r) => { if (inCloud() && (!S.d.roomsLoaded || !navigator.onLine)) return 'unknown'; const base = r.status || (inCloud() ? 'unknown' : r.kind === 'ooo' ? 'ooo' : r.kind === 'vc' ? 'ready' : 'dirty'); return base === 'ready' ? (heldOf(r.no) || base) : base; };
 const ago = (iso) => { const m = Math.round((Date.now() - new Date(iso)) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.floor(m / 60)} h ${m % 60} min ago`; };
 let mapSel = { f: 1, no: '' };
 let nd = null; // night entry draft
@@ -157,7 +157,7 @@ function vBefore(p) {
   const short = n && n.keys_needed != null && n.keys_made != null && n.keys_made < n.keys_needed;
   const left = n ? [...(short ? [`${n.keys_needed - n.keys_made} keys not made`] : []), ...(n.not_ready || []).map(x => `Room ${x.room} not ready: ${x.why}`), ...(n.low || []).map(x => `${x} running low`)] : [];
   return `<h2>${I('key')}${T('Before you open', 'Antes de abrir')}<span class="n">${T('Live', 'En vivo')}</span></h2>
-  <div class="stats"><div><b>${c('ready')}</b><span>${T('Clean · ready', 'Limpio')}</span></div><div><b>${c('dirty') + c('cleaning') + c('check')}</b><span>${T('Dirty', 'Sucio')}</span></div><div><b>${c('ooo')}</b><span>${T('Out of order', 'Fuera')}</span></div></div>
+  <div class="stats"><div><b>${c('ready')}</b><span>${T('Clean · ready', 'Limpio')}</span></div><div><b>${c('dirty') + c('cleaning') + c('check')}</b><span>${T('Dirty', 'Sucio')}</span></div><div><b>${c('ooo')}</b><span>${T('Out of order', 'Fuera')}</span></div>${c('unknown') ? `<div><b>${c('unknown')}</b><span>${T('Not known', 'No se sabe')}</span></div>` : ''}</div>
   <div class="stack" style="margin-top:12px">
    <div class="row">${I('users')}<div class="tx"><b>${T('Arriving today', 'Llegan hoy')}</b><span>${n ? `${n.arriving ?? '—'}${n.gold_diamond ? ` · ${n.gold_diamond} Honors Gold or Diamond` : ''}` : T('No night entry yet', 'Sin reporte de noche')}</span></div></div>
    <div class="row">${I('key')}<div class="tx"><b>${T('Keys from the night auditor', 'Llaves del auditor nocturno')}</b><span>${n && n.keys_needed != null ? `${n.keys_made} ${T('of', 'de')} ${n.keys_needed} ${T('made', 'hechas')}` : '—'}</span></div>${short ? `<button class="chip" data-keysdone>${T('Keys made', 'Llaves hechas')}</button>` : ''}</div>
@@ -249,7 +249,7 @@ function vUpkeep() {
   const dueQ = att.filter(i => !i.required);
   const firstSlow = days.map(d => ({ d, pl: plan(fc[d]) })).find(x => x.pl?.slow && x.pl.n > 0);
   const picks = (n) => { const since = Date.now() - 90 * 864e5; const iss = S.d.issues || [], rh = S.d.rhist || [];
-    return S.d.rooms.filter(r => (r.status || (r.kind === 'ooo' ? 'ooo' : 'x')) !== 'ooo' && !iss.some(i => String(i.room_no) === String(r.no) && i.status !== 'closed')).map(r => { const weak = iss.filter(i => String(i.room_no) === String(r.no) && new Date(i.created_at) > since).length + rh.filter(h => String(h.room_no) === String(r.no) && h.kind === 'fault' && new Date(h.at) > since).length; const last = rh.find(h => String(h.room_no) === String(r.no) && h.kind === 'deep'); return { no: r.no, weak, last: last ? new Date(last.at).getTime() : 0 }; }).sort((a, b) => b.weak - a.weak || a.last - b.last || String(a.no).localeCompare(String(b.no))).slice(0, n); };
+    return S.d.rooms.filter(r => !['ooo', 'unknown'].includes(rstat(r)) && !iss.some(i => String(i.room_no) === String(r.no) && i.status !== 'closed')).map(r => { const weak = iss.filter(i => String(i.room_no) === String(r.no) && new Date(i.created_at) > since).length + rh.filter(h => String(h.room_no) === String(r.no) && h.kind === 'fault' && new Date(h.at) > since).length; const last = rh.find(h => String(h.room_no) === String(r.no) && h.kind === 'deep'); return { no: r.no, weak, last: last ? new Date(last.at).getTime() : 0 }; }).sort((a, b) => b.weak - a.weak || a.last - b.last || String(a.no).localeCompare(String(b.no))).slice(0, n); };
   const pk = firstSlow ? picks(firstSlow.pl.n) : [];
   return `<div class="wrap in">${header({ back: '#m' })}<p class="eye">Run the hotel</p><h1>Upkeep schedule</h1>
   <div class="grid2"><div>
@@ -300,6 +300,8 @@ function vBuy(itemId) {
 
 
 // ---------- room problems: desk report, housekeeper check, management verify ----------
+const PROB_ES = { 'Not clean': 'No está limpio', 'Hair or stains': 'Cabello o manchas', 'Smell': 'Olor', 'Missing amenities': 'Faltan amenidades', 'AC or heat': 'Aire o calefacción', 'Curtains': 'Cortinas', 'Plumbing': 'Plomería', 'Hot water': 'Agua caliente', 'Lock': 'Cerradura', 'TV': 'TV', 'Lights': 'Luces', 'Bugs': 'Insectos', 'Mold or water': 'Moho o agua', 'Electrical': 'Eléctrico', 'Smoke or gas smell': 'Olor a humo o gas', 'Lock will not secure': 'La cerradura no cierra', 'Kettle, microwave, fridge': 'Hervidor, microondas, refrigerador' };
+const pn = (x) => L() === 'es' ? (PROB_ES[x] || x) : x;
 const PROB_HK = ['Not clean', 'Hair or stains', 'Smell', 'Missing amenities'];
 const PROB_MT = ['AC or heat', 'Curtains', 'Plumbing', 'Hot water', 'Lock', 'TV'];
 const PROB_HZ = [['gm', 'Bugs'], ['mt', 'Mold or water'], ['mt', 'Electrical'], ['mt', 'Smoke or gas smell'], ['mt', 'Lock will not secure']];
@@ -318,8 +320,8 @@ function vRoomProb() {
    <div class="chips">${chipBtn(rp.mv === 'moved', 'data-rpset="mv|moved"', 'Guest moved')}${chipBtn(rp.mv === 'empty', 'data-rpset="mv|empty"', 'Room was empty')}</div>
    ${rp.mv === 'moved' ? `<label class="f">New room (optional)</label><input class="inp" data-rp="moved" inputmode="numeric" maxlength="4" value="${esc(rp.moved)}">` : ''}
    <div class="foot"><button class="btn pri" data-rpgo="3" ${rp.mv ? '' : 'disabled'}>Next</button></div>`;
-  if (st === 3) body = `<h1>What is wrong?</h1><h2>Cleaning</h2><div class="chips">${PROB_HK.map(x => chipBtn(rp.problem === x, `data-rpprob="hk|${x}|0"`, x)).join('')}</div><h2>Repair</h2><div class="chips">${PROB_MT.map(x => chipBtn(rp.problem === x, `data-rpprob="mt|${x}|0"`, x)).join('')}</div>
-   <h2>Safety: the room goes out of order at once</h2><div class="chips">${PROB_HZ.map(([g, x]) => chipBtn(rp.problem === x, `data-rpprob="${g}|${x}|1"`, x)).join('')}</div><div class="foot"><button class="btn pri" data-rpgo="4" ${rp.problem ? '' : 'disabled'}>Next</button></div>`;
+  if (st === 3) body = `<h1>What is wrong?</h1><h2>Cleaning</h2><div class="chips">${PROB_HK.map(x => chipBtn(rp.problem === x, `data-rpprob="hk|${x}|0"`, pn(x))).join('')}</div><h2>Repair</h2><div class="chips">${PROB_MT.map(x => chipBtn(rp.problem === x, `data-rpprob="mt|${x}|0"`, pn(x))).join('')}</div>
+   <h2>Safety: the room goes out of order at once</h2><div class="chips">${PROB_HZ.map(([g, x]) => chipBtn(rp.problem === x, `data-rpprob="${g}|${x}|1"`, pn(x))).join('')}</div><div class="foot"><button class="btn pri" data-rpgo="4" ${rp.problem ? '' : 'disabled'}>Next</button></div>`;
   if (st === 4) body = rp.hazard
     ? `<h1>Room ${esc(rp.room)} goes out of order</h1><div class="alert"><div class="who">${I('alert')}Safety</div><p>${esc(rp.problem)}</p><p class="why">Call maintenance or the manager on duty now. Call 911 if anyone is in danger. No photo is needed first.</p></div><div class="foot"><button class="btn pri" data-rpsend ${rp.busy ? 'disabled' : ''}>Block the room and tell management</button></div>`
     : `<h1>Room ${esc(rp.room)}: take a photo</h1><p class="sub">${esc(rp.problem)}. Rosa tells maintenance if someone is on site. If not, the GM and Shelby are told, and they check it. Never leave the desk.</p>
@@ -332,7 +334,7 @@ function vRoomProb() {
 function vOpenRooms() {
   const open = S.d.deskIssues || [];
   return `<div class="wrap narrow in">${header({ back: '#s' })}<p class="eye">${S.today()}</p><h1>Open room problems</h1><p class="sub">Handed over from the last shift. The desk cannot clear these: a room stays blocked until it is cleaned again and checked, or the GM overrides.</p>
-  <div class="stack">${open.map(i => `<div class="card"><b>Room ${esc(i.room_no)} · ${esc(i.problem)}</b><span style="display:block;color:var(--muted);font-size:13px;margin-top:4px">${fmt(i.created_at)} · ${esc(i.state)}${i.moved_to ? ` · guest moved to ${esc(i.moved_to)}` : ''}</span>${String(i.state).startsWith('Fixed') ? photoForm(i.id, 'cf', 'data-confirmfix', 'Confirm: back in service') : ''}</div>`).join('') || '<div class="card" style="color:var(--muted)">No open room problems.</div>'}</div>
+  <div class="stack">${open.map(i => `<div class="card"><b>${T('Room', 'Cuarto')} ${esc(i.room_no)} · ${esc(pn(i.problem))}</b><span style="display:block;color:var(--muted);font-size:13px;margin-top:4px">${fmt(i.created_at)} · ${esc(i.state)}${i.moved_to ? ` · guest moved to ${esc(i.moved_to)}` : ''}</span>${String(i.state).startsWith('Fixed') ? photoForm(i.id, 'cf', 'data-confirmfix', 'Confirm: back in service') : ''}</div>`).join('') || '<div class="card" style="color:var(--muted)">No open room problems.</div>'}</div>
   <div class="foot"><a class="btn pri" href="#s/roomprob" data-rpnew>${I('alert')}New room problem</a></div></div>`;
 }
 function vOpenIssuesCard(p) {
@@ -344,7 +346,7 @@ function vRoomCheck(no) {
   fc ||= { no, items: [], bad: false, file: null, busy: false };
   return `<div class="wrap narrow in">${header({ back: '#s' })}<p class="eye">Room ${esc(no)} is clean</p><h1>Does everything work?</h1>
   <p class="sub">Check ${CHECKS.join(', ')}. Reporting a fault never counts against you.</p>
-  ${fc.bad ? `<h2>What is not working?</h2><div class="chips">${CHECKS.map(x => chipBtn(fc.items.includes(x), `data-fcitem="${x}"`, x)).join('')}</div>
+  ${fc.bad ? `<h2>What is not working?</h2><div class="chips">${CHECKS.map(x => chipBtn(fc.items.includes(x), `data-fcitem="${x}"`, pn(x))).join('')}</div>
    <label class="card" style="display:block;text-align:center;border-style:dashed;margin-top:16px"><b>${fc.file ? 'Photo ready' : 'Add a photo (optional)'}</b><input type="file" id="fcPhoto" accept="image/*" capture="environment" style="position:absolute;opacity:0;width:1px;height:1px"></label>
    <div class="foot"><button class="btn" data-fcbad="0">Back</button><button class="btn pri" data-fcsend ${fc.items.length && !fc.busy ? '' : 'disabled'}>Send report</button></div>`
   : `<div class="stack"><button class="btn pri big" data-fcok>${I('check')}All working</button><button class="btn big" data-fcbad="1">${I('wrench')}Something is not working</button></div>`}</div>`;
@@ -362,7 +364,7 @@ function vRoomsLook() {
 function issueCard(i) {
   const cleaner = i.cleaned_by ? nameOf(i.cleaned_by) : 'not recorded'; const lastClean = (S.d.rhist || []).find(h => h.room_no === i.room_no && h.kind === 'cleaned'); const since = (S.d.rhist || []).filter(h => h.room_no === i.room_no && new Date(h.at) > new Date(lastClean?.at || 0) && h.kind !== 'complaint').length;
   const can = lvlOf('today') === 'do';
-  return `<div class="rosa"><div class="who">${I('bed')}Guest room complaint · room ${esc(i.room_no)}</div><p>${esc(i.problem)}</p>
+  return `<div class="rosa"><div class="who">${I('bed')}Guest room complaint · room ${esc(i.room_no)}</div><p>${esc(pn(i.problem))}${i.report_count > 1 ? ` · ${T('reported', 'reportado')} ${i.report_count}×` : ''}</p>
    <p class="why">Reported by ${esc(nameOf(i.reported_by))}, ${fmt(i.created_at)}. ${i.moved_to ? `Guest moved to ${esc(i.moved_to)}. ` : ''}Room held as ${i.hazard ? 'out of order' : 'dirty'}. Last cleaned by ${esc(cleaner)}${lastClean ? ', ' + fmt(lastClean.at) : ''}. ${since} other entr${since === 1 ? 'y' : 'ies'} in the room history since. Check before you decide: a repair or a guest-caused problem is not a cleaning mistake.</p>
    ${i.photo_path ? `<img data-photo="${esc(i.photo_path)}" alt="Photo of the room" style="width:100%;max-height:260px;object-fit:cover;border-radius:12px;margin:8px 0;background:var(--surface-2)">` : '<p class="why">No photo was sent.</p>'}
    ${can && !i.cleaned_by ? `<label class="f" style="margin-top:8px">Who cleaned this room? Confirm it before you can choose Cleaning mistake.</label><select class="inp" data-setcleaner="${i.id}"><option value="">Choose a housekeeper</option>${S.d.people.filter(x => S.isHk(x)).map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select>` : ''}
@@ -403,8 +405,8 @@ function vFinish(no) {
   if (fin.step === 'often') body = `<p class="eye">${T('Room', 'Cuarto')} ${esc(no)} · ${T('last checks', 'últimas revisiones')}</p><h1>${T('Often missed', 'Lo que más se olvida')}</h1><p class="sub">${T('Four things that get forgotten. Look at each one.', 'Cuatro cosas que se olvidan. Revisa cada una.')}</p>
     <div class="stack">${OFTEN[lg].map(([a, b]) => `<div class="row" style="cursor:default">${I('check')}<div class="tx"><b>${esc(a)}</b><span>${esc(b)}</span></div></div>`).join('')}</div>
     <div class="foot"><button class="btn pri" data-finstep="works">${I('check')}${T('Yes, all four done', 'Sí, las cuatro listas')}</button></div><p class="note">${T('Something not done? Finish it now, then tap Yes.', '¿Algo sin hacer? Termínalo y toca Sí.')}</p>`;
-  if (fin.step === 'works') body = `<p class="eye">${T('Room', 'Cuarto')} ${esc(no)}</p><h1>${T('Does everything work?', '¿Todo funciona?')}</h1><p class="sub">${FIN_CHECKS.join(', ')}. ${T('Reporting a fault never counts against you.', 'Reportar una falla nunca cuenta en tu contra.')}</p>
-    ${fin.bad ? `<h2>${T('What is not working?', '¿Qué no funciona?')}</h2><div class="chips">${FIN_CHECKS.map(x => chipBtn(fin.items.includes(x), `data-finitem="${x}"`, x)).join('')}</div>
+  if (fin.step === 'works') body = `<p class="eye">${T('Room', 'Cuarto')} ${esc(no)}</p><h1>${T('Does everything work?', '¿Todo funciona?')}</h1><p class="sub">${FIN_CHECKS.map(pn).join(', ')}. ${T('Reporting a fault never counts against you.', 'Reportar una falla nunca cuenta en tu contra.')}</p>
+    ${fin.bad ? `<h2>${T('What is not working?', '¿Qué no funciona?')}</h2><div class="chips">${FIN_CHECKS.map(x => chipBtn(fin.items.includes(x), `data-finitem="${x}"`, pn(x))).join('')}</div>
      <label class="card" style="display:block;text-align:center;border-style:dashed;margin-top:16px"><b>${fin.file ? T('Photo ready', 'Foto lista') : T('Add a photo (optional)', 'Agrega una foto (opcional)')}</b><input type="file" id="finFault" accept="image/*" capture="environment" style="position:absolute;opacity:0;width:1px;height:1px"></label>
      <div class="foot"><button class="btn" data-finbad="0">${T('Back', 'Atrás')}</button><button class="btn pri" data-finfault ${fin.items.length && !fin.busy ? '' : 'disabled'}>${T('Send report', 'Enviar reporte')}</button></div>`
     : `<div class="stack"><button class="btn pri big" data-finok>${I('check')}${T('All working', 'Todo funciona')}</button><button class="btn big" data-finbad="1">${I('wrench')}${T('Something is not working', 'Algo no funciona')}</button></div>`}`;
@@ -746,7 +748,7 @@ function vStaffHome() {
   ${!sess.practice ? vClipCard(p) : ''}
   <a class="row" href="#s/ask" style="margin-top:16px">${I('spark')}<div class="tx"><b>${T('Ask Rosa how', 'Pregunte a Rosa cómo')}</b><span>${T('Answers from this hotel’s procedures', 'Respuestas de los procedimientos del hotel')}</span></div>${I('chev')}</a>
   ${(() => { const rs = S.roomsFor(p.id); if (!S.isHk(p) || !rs.length || S.d.plan.day !== S.today()) return '';
-    return `<h2>${I('bed')}${T('My rooms today', 'Mis cuartos hoy')}<span class="n">${rs.length}</span></h2><div class="card" style="padding:8px 20px">${rs.map(r => `<div class="line" style="padding:12px 0"><div class="tx"><b>${r.no}</b><span>${esc(ROOM_KIND[r.kind][L()])}</span></div><button class="chip" data-rs="${r.no}" style="min-height:44px">${esc(RS[r.status || 'dirty'][L()])}</button><span style="color:var(--muted);font-size:15px;margin-left:12px">${hhmm(r.ready)}</span></div>`).join('')}</div>`; })()}
+    return `<h2>${I('bed')}${T('My rooms today', 'Mis cuartos hoy')}<span class="n">${rs.length}</span></h2><div class="card" style="padding:8px 20px">${rs.map(r => `<div class="line" style="padding:12px 0"><div class="tx"><b>${r.no}</b><span>${esc(ROOM_KIND[r.kind][L()])}</span></div><button class="chip" data-rs="${r.no}" style="min-height:44px">${esc(RS[rstat(r)][L()])}</button><span style="color:var(--muted);font-size:15px;margin-left:12px">${hhmm(r.ready)}</span></div>`).join('')}</div>`; })()}
   ${isDesk(p) ? '' : `<a class="row" href="#s/rooms" style="margin-top:16px">${I('bed')}<div class="tx"><b>${T('Room board', 'Tablero de cuartos')}</b><span>${T('Every room, live from housekeeping and maintenance', 'Todos los cuartos, en vivo')}</span></div>${I('chev')}</a>`}
   ${p.roles.includes('r_hr') && !sess.practice ? `<a class="row" href="#h" style="margin-top:16px">${I('users')}<div class="tx"><b>${T('Hiring', 'Contratación')}</b><span>${S.d.drafts.filter(d => d.status === 'waiting' && d.approver === p.id).length} ${T('to approve', 'por aprobar')} · ${S.d.candidates.filter(c => !['hired', 'not-now'].includes(c.stage)).length} ${T('active', 'activos')}</span></div>${I('chev')}</a>` : ''}
   ${['crit', 'high', 'norm'].map(k => { const g = tasks.filter(t => t.importance === k); if (!g.length) return '';
@@ -941,7 +943,8 @@ const isLaundry = (p) => p.roles.some(r => S.role(r)?.team === 'Laundry');
 const isMgrNow = () => inCloud() && (S.d.me?.owner || lvlOf('today') === 'do');
 const photoForm = (id, pre, btnAttr, label) => `<label class="card" style="display:block;text-align:center;border-style:dashed;margin:8px 0"><b>${T('Take a photo of the room', 'Tome una foto del cuarto')}</b><span style="display:block;color:var(--muted);font-size:13px;margin-top:4px">${T('Room only. No guests, no bags.', 'Solo el cuarto. Sin huéspedes ni maletas.')}</span><input type="file" id="${pre}-${id}" accept="image/*" capture="environment" style="position:absolute;opacity:0;width:1px;height:1px"></label><button class="btn pri" ${btnAttr}="${id}">${label}</button>`;
 function holdCard(i, inner) {
-  return `<div class="card"><div style="display:flex;justify-content:space-between;gap:8px"><b>${T('Room', 'Cuarto')} ${esc(i.room_no)} · ${esc(i.problem)}</b>${i.hazard ? `<span class="pill" style="border:1px solid var(--line);border-radius:999px;padding:1px 8px;font-size:11px;font-weight:700">${T('Safety', 'Seguridad')}</span>` : ''}</div>
+  const rc = i.report_count ?? (S.d.issues || []).find(x => x.id === i.id)?.report_count;
+  return `<div class="card"><div style="display:flex;justify-content:space-between;gap:8px"><b>${T('Room', 'Cuarto')} ${esc(i.room_no)} · ${esc(pn(i.problem))}</b>${rc > 1 ? `<span style="color:var(--muted);font-size:13px"> · ${T('reported', 'reportado')} ${rc}×</span>` : ''}${i.hazard ? `<span class="pill" style="border:1px solid var(--line);border-radius:999px;padding:1px 8px;font-size:11px;font-weight:700">${T('Safety', 'Seguridad')}</span>` : ''}</div>
    <span style="display:block;color:var(--muted);font-size:13px;margin:4px 0 8px">${fmt(i.created_at)}${i.moved_to ? ` · ${T('guest moved to', 'huésped movido a')} ${esc(i.moved_to)}` : ''}</span>
    ${i.photo_path ? `<img data-photo="${esc(i.photo_path)}" alt="" style="width:100%;max-height:200px;object-fit:cover;border-radius:12px;background:var(--surface-2)">` : ''}
    ${i.fix_photo ? `<p class="why" style="margin:8px 0 4px">${T('Repair photo', 'Foto de la reparación')}</p><img data-photo="${esc(i.fix_photo)}" alt="" style="width:100%;max-height:200px;object-fit:cover;border-radius:12px;background:var(--surface-2)">` : ''}
@@ -1031,6 +1034,7 @@ function render() {
   if (!h.startsWith('s/task')) window.scrollTo(0, 0);
 }
 addEventListener('hashchange', () => render());
+addEventListener('online', () => render()); addEventListener('offline', () => render());
 
 // ---------- events ----------
 document.addEventListener('click', async (e) => {
@@ -1102,7 +1106,7 @@ document.addEventListener('click', async (e) => {
   if (d.win !== undefined) { const [a, bb] = d.win.split('|'); draft.window_from = a === '' ? null : +a; draft.window_to = bb === '' ? null : +bb; render(); return; }
   if (d.days) { draft.days = d.days === 'wk' ? [1, 2, 3, 4, 5] : null; render(); return; }
   if (d.rs) { const r = S.d.rooms.find(x => x.no === d.rs); const cur = rstat(r); if (inCloud() && cur === 'cleaning' && !window.__ooo && S.isHk(me())) { fin = newFin(d.rs, r.kind); go('s/finish/' + d.rs); render(); return; }
-    const nxt = window.__ooo ? (cur === 'ooo' ? 'dirty' : 'ooo') : NEXT_RS[cur]; S.setRoomStatus(d.rs, nxt); if (inCloud() && nxt === 'ready' && S.isHk(me()) && !window.__ooo) { Cloud.hotelId().then(hid => Cloud.up('room_history', [{ hotel_id: hid, room_no: String(d.rs), kind: 'cleaned', person_id: Cloud.pid }])).catch(() => {}); fc = null; go('s/check/' + d.rs); } render(); return; }
+    const nxt = window.__ooo ? (cur === 'ooo' ? 'dirty' : 'ooo') : NEXT_RS[cur]; if (!nxt) { toast(T('Status not known yet. Check your connection.', 'Estado no conocido. Revise su conexión.')); return; } S.setRoomStatus(d.rs, nxt); if (inCloud() && nxt === 'ready' && S.isHk(me()) && !window.__ooo) { Cloud.hotelId().then(hid => Cloud.up('room_history', [{ hotel_id: hid, room_no: String(d.rs), kind: 'cleaned', person_id: Cloud.pid }])).catch(() => {}); fc = null; go('s/check/' + d.rs); } render(); return; }
   if ('oooMode' in d) { window.__ooo = !window.__ooo; b.setAttribute('aria-pressed', window.__ooo); b.textContent = window.__ooo ? 'Tap a room to mark it out of order' : 'Mark a room out of order'; return; }
   if (d.att) { const [pid, st] = d.att.split('|'); S.setAttendance(pid, st); render(); return; }
   if (d.acc) { const [pid, area, l] = d.acc.split('|'); ((S.d.access ||= {})[pid] ||= {}); if (l === 'off') delete S.d.access[pid][area]; else S.d.access[pid][area] = l; S.hook?.('access', { pid, area, level: l === 'off' ? null : l }); render(); toast('Saved and dated'); return; }

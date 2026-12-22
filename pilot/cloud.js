@@ -76,7 +76,7 @@ export const Cloud = {
       this.get('price_quotes?select=id,item_id,supplier_id,pack_qty,pack_price,getting,checked_at&order=checked_at.desc&limit=600'),
       this.get(`absences?select=kind,note&person_id=eq.${this.pid}&day=eq.${today}&limit=1`),
       this.get('person_extra_access?select=person_id,area,level&limit=500'),
-      this.get('room_issues?select=id,room_no,group_kind,problem,hazard,moved_to,verify_by,photo_path,status,outcome,reported_by,cleaned_by,created_at,fixed_at,fix_photo,released_at&order=created_at.desc&limit=200'),
+      this.get('room_issues?select=id,room_no,group_kind,problem,hazard,moved_to,verify_by,photo_path,status,outcome,reported_by,cleaned_by,created_at,fixed_at,fix_photo,released_at,report_count&order=created_at.desc&limit=200'),
       this.get('room_issues_desk?select=id,room_no,problem,hazard,moved_to,created_at,state&order=created_at.desc&limit=100'),
       this.get('training_clips?select=id,role_group,lang,title,source,minutes,url,start_here,enabled,sort&order=sort&limit=100'),
       this.get(`clip_views?select=person_id,clip_id,shift_day&shift_day=gte.${new Date(Date.now() - 14 * 864e5).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' })}&limit=600`),
@@ -110,6 +110,7 @@ export const Cloud = {
       this._seeded = true;
       try { await this.rpc('seed_rooms', { p_rooms: S.db.rooms.map(r => ({ no: r.no, floor: r.floor, kind: r.kind })) }); return await this.pull(S); } catch (e) { /* keep the defaults */ }
     }
+    next.roomsLoaded = rms.length > 0;
     if (rms.length) {
       next.rooms = rms.map(r => ({ no: r.no, floor: r.floor, kind: r.kind, status: r.status }));
       const by = {}, ready = {}; rms.forEach(r => { if (r.assigned_to) { by[r.no] = r.assigned_to; ready[r.no] = r.ready_min; } });
