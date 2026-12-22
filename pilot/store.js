@@ -1,6 +1,6 @@
 // Pilot data layer.
 // The app's displayed name lives in one place: change APP_NAME to rename it everywhere.
-export const APP_NAME = 'Hotel';
+export const APP_NAME = 'Omex';
 // Everything the app shows is data: roles, tasks, steps, people, routing.
 // Today it saves in this browser (LocalStore). The same interface will talk to the
 // shared database once it exists, so the screens do not change.
