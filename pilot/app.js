@@ -90,6 +90,7 @@ function vHome() {
   </div><div>
    <h2>Set up the team</h2>
    <div class="stack">
+    ${inCloud() ? `<button class="row" data-pushon id="pushRow">${I('bell')}<div class="tx"><b>Alerts on this phone</b><span id="pushState">Checking…</span></div>${I('chev')}</button>` : ''}
     ${inCloud() && S.d.me?.owner ? `<a class="row" href="#m/access">${I('lock')}<div class="tx"><b>Access</b><span>Choose what each manager sees and does</span></div>${I('chev')}</a>` : ''}
     ${canSee('today') ? `<a class="row" href="#m/roles">${I('list')}<div class="tx"><b>Roles and tasks</b><span>Add any role, its tasks and how important each one is</span></div>${I('chev')}</a>` : ''}
     ${canSee('hiring') ? `<a class="row" href="#h">${I('users')}<div class="tx"><b>Hiring</b><span>Owner: ${esc(S.hiringOwner().name)} · ${S.d.candidates.filter(c => !['hired', 'not-now'].includes(c.stage)).length} active</span></div>${I('chev')}</a>` : ''}
@@ -215,20 +216,27 @@ function vFit(p) {
   const base = es ? 'Caminar y estar de pie casi todo el turno, levantar hasta 25 libras y ayudar a huéspedes y compañeros.' : 'Walking and standing most of the shift, lifting up to 25 lb, and helping guests and coworkers.';
   const role = (es ? r?.work_text_es : r?.work_text_en) || '';
   const wrap = (inner) => `<div class="wrap narrow in">${header({ staff: true })}${inner}</div>`;
-  if (S.d.fitToday === 'needs_help') return wrap(`<h1>${T('Your manager has been told.', 'Su gerente ya fue avisado.')}</h1><p class="sub">${T('They will contact you. No reason is needed.', 'Le contactarán. No se necesita explicar.')}</p>`);
-  if (S.d.fitToday === 'absent') return wrap(`<h1>${T('Thank you.', 'Gracias.')}</h1><p class="sub">${T('Your manager has been told you are out today.', 'Su gerente sabe que hoy no viene.')}</p>`);
-  if (fitStep === 'absent') return wrap(`<h1>${T('I can’t come to work', 'No puedo venir a trabajar')}</h1><p class="sub">${T('Choose one.', 'Elija una.')}</p>
-   <div class="stack"><button class="row" data-abs="medical">${I('shield')}<div class="tx"><b>${T('Medical', 'Médico')}</b><span>${T('Private. No diagnosis is asked.', 'Privado. No se pide diagnóstico.')}</span></div>${I('chev')}</button>
-   <form id="absForm" class="card"><b>${T('I’m not coming in', 'No voy a venir')}</b><label class="f">${T('Tell your manager in your own words', 'Dígale a su gerente con sus propias palabras')}</label><textarea class="inp" name="note" placeholder="${T('You can leave this empty', 'Puede dejarlo vacío')}"></textarea><div class="foot"><button class="btn pri" type="submit">${T('Send', 'Enviar')}</button></div></form></div>
+  const msg = (t1, t2, s1, s2) => wrap(`<h1>${T(t1, t2)}</h1><p class="sub">${T(s1, s2)}</p>`);
+  if (S.d.fitToday === 'needs_help') return msg('Thank you', 'Gracias', 'Your manager will contact you privately. You do not need to give a reason.', 'Tu gerente te contactará en privado. No tienes que dar un motivo.');
+  if (S.d.fitToday === 'absent') {
+    if (S.d.absKind === 'medical') return msg('Thank you', 'Gracias', 'Your manager is told privately. No details are needed. Take care.', 'Tu gerente se entera en privado. No se piden detalles. Cuídate.');
+    if (S.d.absKind === 'none') return msg('Recorded as a no-show', 'Registrado como falta', 'Your rooms will be covered. This is an attendance record. Your next shift is still on. If this is a mistake, tell your manager.', 'Tus cuartos se cubrirán. Esto es un registro de asistencia. Tu próximo turno sigue en pie. Si es un error, avisa a tu gerente.');
+    return msg('Management informed', 'Gerencia informada', 'Thank you for telling us ahead. Your manager has your message and your shift will be covered.', 'Gracias por avisar con tiempo. Tu gerente tiene tu mensaje y tu turno será cubierto.');
+  }
+  if (fitStep === 'absent') return wrap(`<h1>${T('Why can’t you come?', '¿Por qué no puedes venir?')}</h1><p class="sub">${T('Choose one.', 'Elige una opción.')}</p>
+   <div class="stack"><button class="row" data-abs="medical">${I('shield')}<div class="tx"><b>${T('Medical', 'Médico')}</b><span>${T('Medical is private. No diagnosis is asked.', 'Lo médico es privado. No se pide diagnóstico.')}</span></div>${I('chev')}</button>
+   <button class="row" data-fit="note">${I('users')}<div class="tx"><b>${T('I’m not coming in', 'No voy a venir')}</b></div>${I('chev')}</button></div>
    <div class="foot"><button class="btn" data-fit="main">${T('Back', 'Atrás')}</button></div>`);
-  if (fitStep === 'noreason') return wrap(`<h1>${T('No reason given', 'Sin motivo')}</h1><p class="sub">${T('Your manager is told you are not coming in. You did not give a reason, and that is okay.', 'Su gerente sabe que no vendrá. No dio motivo y está bien.')}</p><div class="foot"><button class="btn pri" data-abs="not_coming_ok">${T('Yes, send', 'Sí, enviar')}</button><button class="btn" data-fit="absent">${T('Go back', 'Volver')}</button></div>`);
-  if (fitStep === 'medical') return wrap(`<h1>${T('Medical', 'Médico')}</h1><p class="sub">${T('Your manager is told only that you are out for medical reasons. No diagnosis is asked or kept.', 'Su gerente solo sabe que no viene por razones médicas. No se pide diagnóstico.')}</p><div class="foot"><button class="btn pri" data-abs="medical_ok">${T('Send', 'Enviar')}</button><button class="btn" data-fit="absent">${T('Go back', 'Volver')}</button></div>`);
-  return wrap(`<p class="eye">${S.today()}</p><h1>${T('Ready to work today?', '¿Listo para trabajar hoy?')}</h1>
+  if (fitStep === 'note') return wrap(`<h1>${T('Tell your manager in your own words', 'Dile a tu gerente con tus palabras')}</h1>
+   <form id="absForm"><textarea class="inp" name="note" placeholder="${T('Write here', 'Escribe aquí')}"></textarea><p class="hint">${T('You can leave this empty.', 'Puedes dejarlo vacío.')}</p>
+   <div class="foot"><button class="btn pri" type="submit">${I('send')}${T('Send', 'Enviar')}</button><button class="btn" type="button" data-abs="nowords">${T('Send with no words', 'Enviar sin palabras')}</button></div></form>`);
+  if (fitStep === 'noreason') return wrap(`<h1>${T('No reason given', 'Sin motivo')}</h1><p class="sub">${T('Your manager has your message. Without a reason, tomorrow is recorded as an attendance record under the attendance policy. You can still add a few words.', 'Tu gerente tiene tu mensaje. Sin motivo, mañana se registra como asistencia según la política. Aún puedes agregar unas palabras.')}</p><div class="foot"><button class="btn pri" data-fit="note">${T('Add a few words', 'Agregar unas palabras')}</button><button class="btn" data-abs="not_coming_ok">${T('Send as it is', 'Enviar así')}</button></div>`);
+  return wrap(`<p class="eye">${S.today()}</p><h1>${T('Ready to work today?', '¿Todo listo para trabajar hoy?')}</h1><p class="sub">${T('Please confirm before you clock in.', 'Confirma antes de marcar entrada.')}</p>
    <div class="card"><b>${T('Your work today', 'Su trabajo hoy')}</b><p style="margin:8px 0 0">${base}${role ? ' ' + esc(role) : ''}</p></div>
    <div class="card" style="margin-top:12px"><b>${T('Safety shoes on', 'Zapatos de seguridad puestos')}</b><p style="margin:8px 0 0">${T('Closed-toe, non-slip shoes.', 'Zapatos cerrados y antiderrapantes.')}</p></div>
    <p class="sub" style="margin-top:16px">${T('By signing you say you are ready for this work today and wearing safety shoes.', 'Al firmar dice que está listo para este trabajo hoy y lleva zapatos de seguridad.')}</p>
    <canvas id="sig" width="600" height="160" style="width:100%;height:120px;border:1px dashed var(--line);border-radius:14px;touch-action:none;background:var(--panel)"></canvas>
-   <div class="foot"><button class="btn pri big" data-fit="agree">${I('check')}${T('I agree · sign and clock in', 'Acepto · firmar y entrar')}</button><button class="btn" data-fit="help">${T('Not today · I need help', 'Hoy no · necesito ayuda')}</button></div>
+   <div class="foot"><button class="btn pri big" data-fit="agree">${I('check')}${T('I agree · sign and clock in', 'Acepto · firmar y marcar entrada')}</button><button class="btn" data-fit="help">${T('Not today · I need help', 'Hoy no · necesito ayuda')}</button></div>
    <button class="btn" style="margin-top:8px" data-fit="absent">${T('I can’t come to work', 'No puedo venir a trabajar')}</button>`);
 }
 function initSig() {
@@ -245,6 +253,7 @@ function vExtra() {
   <p class="hint">${I('clock')}Housekeeping adds a 60-minute extra clean. The head housekeeper inspects it after.</p><div class="foot"><button class="btn pri" type="submit">Send to housekeeping</button></div></form>
   <h2>Open requests<span class="n">${open.length}</span></h2><div class="stack">${open.map(x => `<div class="row">${I('bed')}<div class="tx"><b>Room ${esc(x.room_no)}</b><span>${esc(x.reason)}</span></div>${S.isHk(me()) || isMgr(me()) ? `<button class="chip" data-extradone="${x.id}">Done</button>` : ''}</div>`).join('') || '<div class="card" style="color:var(--muted)">None open.</div>'}</div></div>`;
 }
+const paintPush = async () => { const el = document.getElementById('pushState'); if (!el) return; const st = await Cloud.pushState(); el.textContent = { on: 'On. Safety alerts reach this phone even when the app is closed.', off: 'Off. Tap to turn on safety alerts for a closed phone.', denied: 'Blocked in the phone settings. Allow notifications for this app.', unsupported: 'Open the app from its own address and add it to the home screen first.' }[st]; };
 const accText = (t) => { const names = Object.fromEntries([...AREAS.flatMap(g => g[1]), ...HTASKS].map(x => [x[0], x[1]])); const m = t.match(/^Turned off (.+)$/); if (m) return `${names[m[1]] || m[1]} turned off`; const k = t.match(/^(\w+): (see|do)$/); if (k) return `${names[k[1]] || k[1]} set to ${k[2] === 'do' ? 'Do' : 'See'}`; const h = t.match(/^Hiring task on: (.+)$/); return h ? `${names[h[1]] || h[1]} turned on` : t; };
 function vAccessHistory() {
   return `<div class="wrap narrow in">${header({ back: '#m/access' })}<h1>Access history</h1><p class="sub">Every change is dated and kept: who, what and when.</p>
@@ -257,7 +266,7 @@ function alertCard(a) {
   if (a.kind === 'sos') return `<div class="alert"><div class="who">${I('alert')}SOS</div><p>${esc(who?.name)} pressed SOS.</p><p class="why">${fmt(a.at)}. Call them now. If anyone is hurt, call 911.</p><div class="foot"><button class="btn pri" data-ack="${a.id}">I’m on it</button></div></div>`;
   if (a.kind === 'safety') return `<div class="alert"><div class="who">${I('alert')}Safety</div><p>${esc(a.why || '')}</p><p class="why">${fmt(a.at)}. Safety alerts always reach every manager.</p>${a.ack ? '' : `<div class="foot"><button class="btn pri" data-ack="${a.id}">I’m on it</button></div>`}</div>`;
   if (a.kind === 'needs-talk') return `<div class="alert done"><div class="who">${I('users')}Needs to talk</div><p>${esc(who?.name)} asked for help before work.</p><p class="why">${fmt(a.at)}. No reason was asked. Please contact them privately.</p>${a.ack ? '' : `<div class="foot"><button class="btn" data-ack="${a.id}">I contacted them</button></div>`}</div>`;
-  if (a.kind === 'absence') return `<div class="alert done"><div class="who">${I('users')}Out today</div><p>${esc(who?.name)}: ${a.label === 'medical' ? 'Medical (private)' : 'not coming in'}</p><p class="why">${fmt(a.at)}. Rosa checks for a protected absence before anything is written up.</p>${a.ack ? '' : `<div class="foot"><button class="btn" data-ack="${a.id}">Seen</button></div>`}</div>`;
+  if (a.kind === 'absence') return `<div class="alert done"><div class="who">${I('users')}Out today</div><p>${esc(who?.name)}: ${a.label === 'medical' ? 'Medical (private)' : 'not coming in'}</p><p class="why">${fmt(a.at)}. Rosa’s protected-absence check is not switched on in this pilot. Do not write this up without checking with HR or counsel first.</p>${a.ack ? '' : `<div class="foot"><button class="btn" data-ack="${a.id}">Seen</button></div>`}</div>`;
   if (a.kind === 'ask') return `<div class="alert done"><div class="who">${I('spark')}Missing procedure</div><p>“${esc(a.q)}”</p><p class="why">${esc(who?.name)} asked Rosa and it isn’t in the hotel’s procedures yet. ${fmt(a.at)}.</p>${a.ack ? '' : `<div class="foot"><button class="btn" data-ack="${a.id}">Noted</button></div>`}</div>`;
   if (a.kind === 'offer') { const c = S.cand(a.cand_id); return `<div class="alert done"><div class="who">${I('doc')}Offer to approve</div><p>${esc(c?.name)}</p><p class="why">${esc(who?.name)} wants to make an offer. Offers always come to you.</p>${a.ack ? '' : `<div class="foot"><a class="btn pri" href="#h/cand/${a.cand_id}">Read and approve</a></div>`}</div>`; }
   const done = a.kind === 'done';
@@ -271,7 +280,7 @@ function alertCard(a) {
 
 function vAlerts() {
   return `<div class="wrap narrow in">${header({ back: '#m' })}<p class="eye">Decision Center</p><h1>Alerts</h1><p class="sub">Every alert goes to the task owner, then the backup, then the property lead.</p>
-  ${inCloud() ? `<div class="lock" style="margin-bottom:16px">${I('alert')}<div><b>Alerts show when the app is open</b><span>The server raises safety alerts by itself every minute, but a push to a closed phone is not switched on yet.</span></div></div>` : ''}
+  ${inCloud() ? `<div class="lock" style="margin-bottom:16px">${I('alert')}<div><b>Alerts reach a closed phone only after you turn them on</b><span>Use “Alerts on this phone” on the home screen. Until then, alerts show when the app is open.</span></div></div>` : ''}
   <div class="stack">${S.d.alerts.map(alertCard).join('') || '<div class="card" style="color:var(--muted)">No alerts yet. Try a staff shift and tap “End my shift” with a task left.</div>'}</div></div>`;
 }
 
@@ -642,6 +651,7 @@ function render() {
   }
   $app.innerHTML = html;
   if (document.getElementById('sig')) initSig();
+  if (document.getElementById('pushState')) paintPush();
   if (!h.startsWith('s/task')) window.scrollTo(0, 0);
 }
 addEventListener('hashchange', render);
@@ -651,6 +661,7 @@ document.addEventListener('click', async (e) => {
   const b = e.target.closest('button, a'); if (!b) return;
   const d = b.dataset;
   if (d.signin) { sess.pid = d.signin; sess.lang = null; sess.practice = false; saveSess(); go(isMgr(me()) ? 'm' : 's'); render(); return; }
+  if (d.pushon !== undefined) { try { await Cloud.enablePush(); toast('Alerts are on for this phone'); } catch (x) { toast(x.message); } paintPush(); return; }
   if (d.fit) {
     if (d.fit === 'agree') { if (!sigDrawn) { toast('Please sign with your finger first'); return; } const sig = document.getElementById('sig').toDataURL('image/png');
       S.hook?.('fit', { answer: 'agreed', shoes: true, signature: sig, text_version: `${FIT_V}-${L()}`, role_id: me().roles[0], device_id: navigator.userAgent.slice(0, 60) }); S.d.fitToday = 'agreed'; S.setAttendance(sess.pid, 'in'); render(); return; }
@@ -658,8 +669,9 @@ document.addEventListener('click', async (e) => {
     fitStep = d.fit; render(); return;
   }
   if (d.abs) {
-    if (d.abs === 'medical') { fitStep = 'medical'; render(); return; }
-    const kind = d.abs.startsWith('medical') ? 'medical' : 'not_coming'; S.hook?.('absence', { kind, note: window.__absNote || '' }); S.notify({ kind: 'absence', person_id: sess.pid, to: S.lead()?.id, label: kind }); S.setAttendance(sess.pid, 'out'); S.d.fitToday = 'absent'; fitStep = 'main'; window.__absNote = ''; render(); return;
+    const kind = d.abs === 'medical' ? 'medical' : 'not_coming'; const note = d.abs === 'nowords' ? '' : (d.abs === 'not_coming_ok' ? (window.__absNote || '') : '');
+    if (d.abs === 'nowords') { fitStep = 'noreason'; render(); return; }
+    S.hook?.('absence', { kind, note }); S.notify({ kind: 'absence', person_id: sess.pid, to: S.lead()?.id, label: kind }); S.setAttendance(sess.pid, 'out'); S.d.fitToday = 'absent'; S.d.absKind = kind === 'medical' ? 'medical' : (note ? 'words' : 'none'); fitStep = 'main'; window.__absNote = ''; render(); return;
   }
   if (d.extradone) { S.d.extra = (S.d.extra || []).filter(x => x.id !== d.extradone); S.hook?.('extradone', d.extradone); render(); toast('Marked done. The head housekeeper inspects it.'); return; }
   if (d.imok !== undefined) { S.hook?.('imok', { spot: window.__okpos ? `${window.__okpos.x}%,${window.__okpos.y}px` : '' }); (S.d.imok ||= []).unshift({ person_id: sess.pid, at: new Date().toISOString() }); window.__okpos = null; navigator.vibrate?.(80); toast('Thank you. Next check in 30 minutes.'); render(); return; }
@@ -779,7 +791,7 @@ document.addEventListener('change', (e) => {
 });
 
 document.addEventListener('submit', async (e) => {
-  if (e.target.id === 'absForm') { e.preventDefault(); const note = new FormData(e.target).get('note').trim(); window.__absNote = note; if (!note) { fitStep = 'noreason'; render(); return; } document.querySelector('[data-abs]'); S.hook?.('absence', { kind: 'not_coming', note }); S.notify({ kind: 'absence', person_id: sess.pid, to: S.lead()?.id, label: 'not_coming' }); S.setAttendance(sess.pid, 'out'); S.d.fitToday = 'absent'; fitStep = 'main'; window.__absNote = ''; render(); return; }
+  if (e.target.id === 'absForm') { e.preventDefault(); const note = new FormData(e.target).get('note').trim(); window.__absNote = note; if (!note) { fitStep = 'noreason'; render(); return; } S.hook?.('absence', { kind: 'not_coming', note }); S.d.absKind = 'words'; S.notify({ kind: 'absence', person_id: sess.pid, to: S.lead()?.id, label: 'not_coming' }); S.setAttendance(sess.pid, 'out'); S.d.fitToday = 'absent'; fitStep = 'main'; window.__absNote = ''; render(); return; }
   if (e.target.id === 'extraForm') { e.preventDefault(); const fd = new FormData(e.target); const room = (fd.get('room') || '').trim(); if (!room) { toast('Enter the room number'); return; } const row = { id: crypto.randomUUID(), room_no: room, reason: fd.get('reason'), requested_at: new Date().toISOString() }; (S.d.extra ||= []).unshift(row); S.hook?.('extra', row); toast('Sent to housekeeping'); render(); return; }
   if (e.target.id === 'nightForm') {
     e.preventDefault(); const fd = new FormData(e.target); const iv = (k) => fd.get(k) === '' || fd.get(k) == null ? null : Math.max(0, parseInt(fd.get(k)) || 0);

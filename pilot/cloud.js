@@ -68,7 +68,7 @@ export const Cloud = {
       this.get(`fit_confirmations?select=answer&person_id=eq.${this.pid}&shift_date=eq.${today}&order=created_at.desc&limit=1`),
       this.get('extra_clean?select=id,room_no,reason,requested_at,done_at&done_at=is.null&order=requested_at.desc&limit=100'),
       this.get(`daily_roles?select=role_id,person_id&day=eq.${today}&limit=50`),
-      this.get(`absences?select=kind&person_id=eq.${this.pid}&day=eq.${today}&limit=1`),
+      this.get(`absences?select=kind,note&person_id=eq.${this.pid}&day=eq.${today}&limit=1`),
     ]);
     this.prof = prof;
     const full = new Map(people.map(p => [p.id, p]));
@@ -86,7 +86,7 @@ export const Cloud = {
       alerts: alerts.map(a => ({ id: a.id, kind: a.kind, task_id: a.task_id, person_id: a.from_person_id, to: a.to_person_id, ...(a.detail || {}), ack: a.acked, at: a.at })),
     };
     next.night = nen[0] ? { ...nen[0], out: nou.filter(o => o.day === nen[0].day).map(o => o.person_id) } : null;
-    next.imok = imok; next.fitToday = fit[0]?.answer === 'agreed' ? 'agreed' : absn[0] ? 'absent' : (fit[0]?.answer || null); next.extra = ecl; next.daily = dly;
+    next.imok = imok; next.absKind = absn[0] ? (absn[0].kind === 'medical' ? 'medical' : absn[0].note ? 'words' : 'none') : null; next.fitToday = fit[0]?.answer === 'agreed' ? 'agreed' : absn[0] ? 'absent' : (fit[0]?.answer || null); next.extra = ecl; next.daily = dly;
     next.jobs = jobs.map(j => ({ ...j.data, id: j.id })); next.candidates = cands.map(x => ({ ...x.data, id: x.id })); next.drafts = drafts.map(x => ({ ...x.data, id: x.id, status: x.status }));
     this._hs = new Map([...next.jobs, ...next.candidates, ...next.drafts].map(o => [o.id, JSON.stringify(o)]));
     next.attendance = Object.fromEntries(att.map(a => [a.person_id, a.status]));
@@ -150,10 +150,22 @@ export const Cloud = {
     else if (kind === 'ack') await this.req('/rest/v1/alerts?id=eq.' + row, { method: 'PATCH', body: JSON.stringify({ acked: true }) });
   },
 
+  pushSupported() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && window.top === window; },
+  async pushState() { if (!this.pushSupported()) return 'unsupported'; if (Notification.permission === 'denied') return 'denied'; const reg = await navigator.serviceWorker.getRegistration(); const sub = reg && await reg.pushManager.getSubscription(); return sub && Notification.permission === 'granted' ? 'on' : 'off'; },
+  async enablePush() {
+    if (!this.pushSupported()) throw new Error('Open the app from its own address (not inside another page) and add it to the home screen.');
+    const perm = await Notification.requestPermission(); if (perm !== 'granted') throw new Error('Notifications were not allowed.');
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(VAPID_PUBLIC) });
+    const j = sub.toJSON(); const hid = await this.hotelId();
+    await this.up('push_subscriptions', [{ endpoint: j.endpoint, person_id: this.pid, hotel_id: hid, p256dh: j.keys.p256dh, auth: j.keys.auth }], 'endpoint');
+  },
   _hid: null,
   async hotelId() { if (!this._hid) this._hid = (await this.get('hotels?select=id&limit=1'))[0].id; return this._hid; },
 };
 
+const VAPID_PUBLIC = 'BGJ5KPGkKMqW57iiJ2t9JZmmO1BsFRz5Jo3kRBIYrUHIVO3ZmjiJM5Yxh2S_Rt8P8bzlByL48u5ul9nlkgj5sQ0';
+const b64 = (s) => { const p = '='.repeat((4 - s.length % 4) % 4); const r = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...r].map(ch => ch.charCodeAt(0))); };
 const taskRow = (t, hid) => ({ id: t.id, hotel_id: hid, role_id: t.role_id || null, person_id: t.person_id || null, title_en: t.title_en, title_es: t.title_es || null, when_slot: t.when, importance: t.importance, target_min: +t.target_min || 0, owner_person_id: t.owner_person_id || null, steps: t.steps || [], is_basic: !!t.basic, published: t.published !== false, window_from: t.window_from ?? null, window_to: t.window_to ?? null, days: t.days && t.days.length ? t.days : null });
 const usDate = (iso) => { const [y, m, d] = iso.split('-'); return `${+m}/${+d}/${y}`; };
 const isoDate = (us, tz) => { const [m, d, y] = us.split('/'); return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`; };
