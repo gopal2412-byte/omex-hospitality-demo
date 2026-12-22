@@ -220,7 +220,7 @@ function vFit(p) {
   if (S.d.fitToday === 'needs_help') return msg('Thank you', 'Gracias', 'Your manager will contact you privately. You do not need to give a reason.', 'Tu gerente te contactará en privado. No tienes que dar un motivo.');
   if (S.d.fitToday === 'absent') {
     if (S.d.absKind === 'medical') return msg('Thank you', 'Gracias', 'Your manager is told privately. No details are needed. Take care.', 'Tu gerente se entera en privado. No se piden detalles. Cuídate.');
-    if (S.d.absKind === 'none') return msg('Recorded as a no-show', 'Registrado como falta', 'Your rooms will be covered. This is an attendance record. Your next shift is still on. If this is a mistake, tell your manager.', 'Tus cuartos se cubrirán. Esto es un registro de asistencia. Tu próximo turno sigue en pie. Si es un error, avisa a tu gerente.');
+    if (S.d.absKind === 'none') return msg('Recorded: not coming in today', 'Registrado: hoy no viene', 'Your rooms will be covered. This is an attendance record. Your next shift is still on. If this is a mistake, tell your manager.', 'Tus cuartos se cubrirán. Esto es un registro de asistencia. Tu próximo turno sigue en pie. Si es un error, avisa a tu gerente.');
     return msg('Management informed', 'Gerencia informada', 'Thank you for telling us ahead. Your manager has your message and your shift will be covered.', 'Gracias por avisar con tiempo. Tu gerente tiene tu mensaje y tu turno será cubierto.');
   }
   if (fitStep === 'absent') return wrap(`<h1>${T('Why can’t you come?', '¿Por qué no puedes venir?')}</h1><p class="sub">${T('Choose one.', 'Elige una opción.')}</p>
