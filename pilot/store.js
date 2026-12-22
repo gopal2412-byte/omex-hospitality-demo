@@ -46,7 +46,9 @@ export const WHEN = {
   weekly: { en: 'Once a week', es: 'Una vez por semana', order: 3 },
 };
 
-const id = (p) => p + '_' + Math.random().toString(36).slice(2, 9);
+let cloudMode = false;
+export const setCloudMode = (v) => { cloudMode = v; };
+const id = (p) => cloudMode ? crypto.randomUUID() : p + '_' + Math.random().toString(36).slice(2, 9);
 
 // Basics every role gets. They can't be removed or lowered.
 function safetyBasics(roleId) {
@@ -144,7 +146,7 @@ export class LocalStore {
     for (const k of ['jobs', 'candidates', 'drafts', 'dismissed', 'runs', 'alerts', 'log', 'tips', 'sops', 'rooms']) if (!Array.isArray(this.db[k])) this.db[k] = [];
     this.save();
   }
-  save() { try { localStorage.setItem(KEY, JSON.stringify(this.db)); } catch (e) { console.warn('save failed', e); } }
+  save() { if (this.cloud) return; try { localStorage.setItem(KEY, JSON.stringify(this.db)); } catch (e) { console.warn('save failed', e); } }
   reset() { this.db = seed(); this.save(); }
   get d() { return this.db; }
 
@@ -153,18 +155,19 @@ export class LocalStore {
   lead() { return this.db.people.find(p => p.lead) || this.db.people[0]; }
 
   upsertRole(r) {
+    const created = !r.id;
     if (!r.id) {
       r.id = id('r');
       this.db.roles.push(r);
       this.db.tasks.push(...safetyBasics(r.id));
     } else Object.assign(this.role(r.id), r);
-    this.audit('role', r.name_en); this.save(); return r;
+    this.audit('role', r.name_en); this.save(); this.hook?.('role', r, { created: !!created }); return r;
   }
   deleteRole(rid) {
     this.db.roles = this.db.roles.filter(r => r.id !== rid);
     this.db.tasks = this.db.tasks.filter(t => t.role_id !== rid);
     this.db.people.forEach(p => p.roles = p.roles.filter(x => x !== rid));
-    this.save();
+    this.save(); this.hook?.('delrole', rid);
   }
   upsertTask(t) {
     const lock = t.basic ? 'Safety basics' : lockFor(t.title_en + ' ' + t.steps.map(s => s.label_en).join(' '));
@@ -172,14 +175,14 @@ export class LocalStore {
     t.updated_at = new Date().toISOString();
     if (!t.id) { t.id = id('t'); t.version = 1; this.db.tasks.push(t); }
     else { const old = this.db.tasks.find(x => x.id === t.id); t.version = (old.version || 1) + 1; Object.assign(old, t); }
-    this.audit('task', t.title_en); this.save(); return t;
+    this.audit('task', t.title_en); this.save(); this.hook?.('task', this.db.tasks.find(x => x.id === t.id)); return t;
   }
-  deleteTask(tid) { this.db.tasks = this.db.tasks.filter(t => t.id !== tid || t.basic); this.save(); }
+  deleteTask(tid) { this.db.tasks = this.db.tasks.filter(t => t.id !== tid || t.basic); this.save(); this.hook?.('deltask', tid); }
   upsertPerson(p) {
     if (!p.id) { p.id = id('p'); p.pin = p.pin || '1234'; this.db.people.push(p); }
     else Object.assign(this.person(p.id), p);
     if (p.lead) this.db.people.forEach(x => { if (x.id !== p.id) x.lead = false; });
-    this.save(); return p;
+    this.save(); this.hook?.('person', this.person(p.id)); return p;
   }
 
   // The tasks one person sees today, in the order the wizard shows them.
@@ -216,7 +219,7 @@ export class LocalStore {
   completeTask(tid, pid, proof) {
     const run = { id: id('run'), task_id: tid, person_id: pid, date: this.today(), status: 'done', proof, at: new Date().toISOString() };
     this.db.runs = this.db.runs.filter(r => !(r.task_id === tid && r.person_id === pid && r.date === run.date));
-    this.db.runs.push(run);
+    this.db.runs.push(run); this.hook?.('run', run);
     const t = this.db.tasks.find(x => x.id === tid);
     const to = this.routeChain(t)[0];
     if (t.owner_person_id) this.notify({ kind: 'done', task_id: tid, person_id: pid, to: to && to.who, why: to && to.why });
@@ -226,7 +229,7 @@ export class LocalStore {
   closeShift(pid) {
     const missed = this.tasksFor(pid).filter(t => !this.runFor(t.id, pid) && t.when !== 'weekly');
     missed.forEach(t => {
-      this.db.runs.push({ id: id('run'), task_id: t.id, person_id: pid, date: this.today(), status: 'missed', at: new Date().toISOString() });
+      const mr = { id: id('run'), task_id: t.id, person_id: pid, date: this.today(), status: 'missed', at: new Date().toISOString() }; this.db.runs.push(mr); this.hook?.('run', mr);
       if (t.importance !== 'norm') {
         const chain = this.routeChain(t);
         this.notify({ kind: t.importance === 'crit' ? 'missed-crit' : 'missed-high', task_id: t.id, person_id: pid, to: chain[0] && chain[0].who, why: chain[0] && chain[0].why, chain });
@@ -234,8 +237,8 @@ export class LocalStore {
     });
     this.save(); return missed;
   }
-  notify(a) { this.db.alerts.unshift({ id: id('a'), at: new Date().toISOString(), ack: false, ...a }); }
-  ack(aid) { const a = this.db.alerts.find(x => x.id === aid); if (a) a.ack = true; this.save(); }
+  notify(a) { const row = { id: id('a'), at: new Date().toISOString(), ack: false, ...a }; this.db.alerts.unshift(row); this.hook?.('alert', row); }
+  ack(aid) { const a = this.db.alerts.find(x => x.id === aid); if (a) a.ack = true; this.save(); this.hook?.('ack', aid); }
   tipFor(pid) {
     const p = this.person(pid);
     const list = this.db.tips.filter(k => !k.roles.length || k.roles.some(r => p.roles.includes(r)));

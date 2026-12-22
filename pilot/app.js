@@ -1,5 +1,6 @@
 import { P } from './icons.js';
-import { LocalStore, IMPORTANCE, WHEN, STEP_TYPES, lockFor, ROOM_KIND } from './store.js';
+import { Cloud } from './cloud.js';
+import { LocalStore, setCloudMode, IMPORTANCE, WHEN, STEP_TYPES, lockFor, ROOM_KIND } from './store.js';
 
 const S = new LocalStore();
 const $app = document.getElementById('app');
@@ -17,7 +18,8 @@ let sess = {};
 try { sess = JSON.parse(sessionStorage.getItem('omex-sess') || '{}'); } catch { sess = {}; }
 const saveSess = () => { try { sessionStorage.setItem('omex-sess', JSON.stringify(sess)); } catch {} };
 const me = () => sess.pid && S.person(sess.pid);
-const isMgr = (p) => p && (p.lead || p.roles.some(r => S.role(r)?.dashboard));
+const inCloud = () => !!S.cloud;
+const isMgr = (p) => p && (inCloud() ? (p.owner || (p.areas || []).length > 0 || p.lead) : (p.lead || p.roles.some(r => S.role(r)?.dashboard)));
 const L = () => sess.lang || me()?.lang || 'en';
 const tt = (o, k) => (L() === 'es' && o[k + '_es']) ? o[k + '_es'] : o[k + '_en'];
 const T = (en, es) => L() === 'es' ? es : en;
@@ -47,7 +49,13 @@ function vSignIn() {
   <p class="eye">${esc(S.d.hotel.name)} · ${nowSA()}</p>
   <h1>Who is signing in?</h1><p class="sub">Pilot: everyone shares this device. Tap your name.</p>
   <div class="people">${S.d.people.map(p => `<button data-signin="${p.id}">${I(isMgr(p) ? 'brief' : (S.role(p.roles[0])?.icon || 'users'))}<b>${esc(p.name)}</b><span>${p.roles.map(r => esc(S.role(r)?.name_en || '')).join(', ')}${p.lead ? ' · Property lead' : ''}</span></button>`).join('')}</div>
-  <p class="note">Saved on this device only. Shelby can copy the setup to another device from Settings.</p></div>`;
+  <p class="note">Saved on this device only. Shelby can copy the setup to another device from Settings.</p>
+  <h2>Hotel sign-in</h2>
+  <form id="cloudForm" class="card"><label class="f" style="margin-top:0">Hotel code</label><input class="inp" name="code" autocomplete="off" autocapitalize="characters" placeholder="Ask your manager">
+  <label class="f">Your name</label><input class="inp" name="name" autocomplete="off">
+  <label class="f">6-digit PIN</label><input class="inp" name="pin" inputmode="numeric" maxlength="6" autocomplete="off" type="password">
+  <p class="note" id="cloudErr" style="margin-top:12px"></p>
+  <div class="foot"><button class="btn pri" type="submit">Sign in</button></div></form></div>`;
 }
 
 // ---------- management ----------
@@ -300,7 +308,7 @@ const STAGE = {
   'r1-pass': ['Round 2 invite to send', 'send'], 'r2-invited': ['Round 2: waiting for their pick', 'send'], 'r2-scheduled': ['Round 2 video booked', 'eye'],
   'offer-draft': ['Offer waiting for the GM', 'doc'], 'offer-sent': ['Offer sent', 'doc'], 'hired': ['Hired', 'check'], 'decline-draft': ['Thank-you note to send', 'send'], 'not-now': ['Not now', 'circle'],
 };
-const canHire = (p) => p && (isMgr(p) || p.roles.includes('r_hr'));
+const canHire = (p) => p && (inCloud() ? (p.owner || (p.areas || []).includes('hiring')) : (isMgr(p) || p.roles.includes('r_hr')));
 const backFor = () => isMgr(me()) ? '#m' : '#s';
 const fmtSlot = (iso) => new Date(iso).toLocaleString('en-US', { weekday: 'short', month: '2-digit', day: '2-digit', year: 'numeric', hour: 'numeric', minute: '2-digit' }).replace(',', '');
 const HRULES = `<div class="chips" style="margin-top:16px">${[['lock', 'Rosa never scores, ranks or rejects'], ['send', 'Every message approved before it goes'], ['camera', 'No recording without written consent']].map(r => `<span class="tag">${I(r[0])}${r[1]}</span>`).join('')}</div>`;
@@ -460,7 +468,7 @@ document.addEventListener('click', async (e) => {
   const d = b.dataset;
   if (d.signin) { sess.pid = d.signin; sess.lang = null; sess.practice = false; saveSess(); go(isMgr(me()) ? 'm' : 's'); render(); return; }
   if (d.lang) { sess.lang = d.lang; saveSess(); render(); return; }
-  if (d.act === 'signout') { sess.pid = null; sess.practice = false; saveSess(); go(''); render(); return; }
+  if (d.act === 'signout') { sess.pid = null; sess.practice = false; saveSess(); if (inCloud()) { Cloud.clear(); sessionStorage.removeItem('omex-sess'); location.hash = ''; location.reload(); return; } go(''); render(); return; }
   if (d.act === 'home') { go(me() && isMgr(me()) && !sess.practice ? 'm' : 's'); return; }
   if (d.act === 'sos') { if (!sess.practice) { S.notify({ kind: 'sos', person_id: sess.pid, to: S.lead()?.id, why: 'Property lead' }); S.save(); } navigator.vibrate?.([300, 100, 300]);
     const o = document.createElement('div'); o.className = 'sosfull'; o.innerHTML = `${I('alert', 'lg')}<h1>${T('SOS sent', 'SOS enviado')}</h1><p>${T('Your manager is told now. If someone is hurt, call 911.', 'Su gerente ya sabe. Si alguien está herido, llame al 911.')}</p><button class="btn big" style="background:#fff;color:#8E1F22;max-width:320px">OK</button>`;
@@ -553,7 +561,13 @@ document.addEventListener('change', (e) => {
   }
 });
 
-document.addEventListener('submit', (e) => {
+document.addEventListener('submit', async (e) => {
+  if (e.target.id === 'cloudForm') {
+    e.preventDefault(); const fd = new FormData(e.target); const err = document.getElementById('cloudErr'); err.textContent = 'Signing in…';
+    try { const j = await Cloud.signIn(fd.get('code').trim(), fd.get('name').trim(), fd.get('pin').trim()); sess = { pid: j.person_id }; saveSess(); location.hash = ''; location.reload(); }
+    catch (x) { err.textContent = x.message; err.style.color = 'var(--red, #ff6b6b)'; }
+    return;
+  }
   e.preventDefault(); const f = e.target; const fd = new FormData(f);
   const pick = (g) => { const el = f.querySelector(`[data-group="${g}"]`); if (!el) return undefined; const on = [...el.querySelectorAll('[aria-pressed=true]')].map(x => x.dataset.val); return el.hasAttribute('data-multi') ? on : on[0]; };
   if (f.id === 'roleForm') {
@@ -563,8 +577,10 @@ document.addEventListener('submit', (e) => {
   }
   if (f.id === 'personForm') {
     const id = location.hash.split('/')[2];
-    S.upsertPerson({ ...(id !== 'new' ? { id } : {}), name: fd.get('name').trim(), lang: pick('lang') || 'en', roles: pick('roles') || [], lead: !!pick('lead') });
-    toast('Saved'); go('m/people');
+    const np = S.upsertPerson({ ...(id !== 'new' ? { id } : {}), name: fd.get('name').trim(), lang: pick('lang') || 'en', roles: pick('roles') || [], lead: !!pick('lead') });
+    if (inCloud() && id === 'new') { const pin = String(Math.floor(100000 + Math.random() * 900000)); q = q.then(() => Cloud.rpc('set_pin', { p_person: np.id, p_pin: pin })).catch(() => {}); toast(`Saved. ${np.name}’s PIN is ${pin}. Write it down.`); }
+    else toast('Saved');
+    go('m/people');
   }
   if (f.id === 'jobForm') { const j = S.addJob({ role_id: fd.get('role_id'), pay: (+fd.get('pay') || 0).toFixed(2), shifts: fd.get('shifts').trim(), phone: fd.get('phone').trim(), questions: [0, 1, 2].map(i => (fd.get('q' + i) || '').trim()), questions_es: [0, 1, 2].map(i => (fd.get('qes' + i) || '').trim()) }); go('h/job/' + j.id); }
   if (f.id === 'candForm') { const c = S.addCandidate({ name: fd.get('name').trim(), phone: fd.get('phone').trim(), job_id: fd.get('job_id'), source: pick('source') || 'Text', lang: pick('lang') || 'en' }); toast('Rosa drafted the reply'); go('h/cand/' + c.id); }
@@ -573,4 +589,26 @@ document.addEventListener('submit', (e) => {
 });
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:' && window.top === window) navigator.serviceWorker.register('sw.js').catch(() => {});
-render();
+
+// ---------- shared database ----------
+let q = Promise.resolve();
+function startCloud() {
+  S.cloud = true; setCloudMode(true);
+  S.hook = (kind, row, extra) => {
+    q = q.then(() => Cloud.push(S, kind, row, extra)).catch(async (x) => {
+      toast(/row-level|permission/i.test(x.message) ? 'Not allowed for your access' : 'Could not save: ' + x.message);
+      await Cloud.pull(S).catch(() => {}); render();
+    });
+  };
+  setInterval(async () => {
+    if (document.hidden) return;
+    try { await q; if (await Cloud.pull(S)) { const a = document.activeElement; if (!(a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) && !location.hash.startsWith('#s/task')) render(); } } catch {}
+  }, 5000);
+}
+(async () => {
+  if (Cloud.load()) {
+    try { await Cloud.pull(S); startCloud(); sess.pid = Cloud.pid; saveSess(); }
+    catch (x) { Cloud.clear(); sess = {}; saveSess(); }
+  }
+  render();
+})();
