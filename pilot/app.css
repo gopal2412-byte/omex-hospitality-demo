@@ -119,12 +119,13 @@ textarea.inp{min-height:96px;resize:vertical}
 .people{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
 .people button{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:16px;min-height:112px;border-radius:16px;border:1px solid var(--line);background:var(--card);text-align:left}
 .people button b{font-size:17px}.people button span{font-size:13px;color:var(--muted)}
-.toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--steel);color:var(--ink);font-weight:700;padding:12px 20px;border-radius:999px;z-index:50;animation:rise .3s ease both;max-width:calc(100% - 40px);text-align:center}
+.toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--steel);color:var(--ink);font-weight:700;padding:12px 20px;border-radius:999px;z-index:50;animation:toastin .3s ease both;max-width:calc(100% - 40px);width:max-content;text-align:center}
 .sosfull{position:fixed;inset:0;background:#E5484D;color:#fff;z-index:60;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;text-align:center;animation:flash 1s steps(2) 3}
 .sosfull h1{font-size:34px}
 @keyframes flash{50%{background:#8E1F22}}
 .in>*{animation:rise .4s cubic-bezier(.2,.7,.2,1) both}
 .in>*:nth-child(2){animation-delay:.03s}.in>*:nth-child(3){animation-delay:.06s}.in>*:nth-child(4){animation-delay:.09s}.in>*:nth-child(n+5){animation-delay:.12s}
+@keyframes toastin{from{opacity:0;transform:translate(-50%,8px)}to{opacity:1;transform:translateX(-50%)}}
 @keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){.in>*,.toast{animation:none}.sosfull{animation:none}}
 .note{font-size:13px;color:var(--muted);margin-top:24px}
@@ -135,3 +136,6 @@ textarea.inp{min-height:96px;resize:vertical}
 .line .tx b{display:block;font-size:17px;font-weight:600}
 .line .tx span{display:block;font-size:13px;color:var(--muted);margin-top:2px}
 .btn:disabled{opacity:.45;cursor:not-allowed}
+
+a.chip{text-decoration:none;color:inherit}
+.foot .btn{white-space:nowrap}
