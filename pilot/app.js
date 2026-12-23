@@ -73,6 +73,17 @@ function vSignIn() {
 }
 
 // ---------- management ----------
+
+const mgrAny = (x) => x.owner || x.lead || Object.keys(S.d.access?.[x.id] || {}).length > 0;
+function sosPinned(p) {
+  const g = new Map();
+  (S.d.alerts || []).filter(a => a.kind === 'sos' && a.to === p.id && (!a.ack || (a.on_it && Date.now() - new Date(a.at) < 10 * 60e3))).forEach(a => { const k = a.person_id || ''; const x = g.get(k); if (!x) g.set(k, { ...a, _ids: a.ack ? [] : [a.id] }); else { if (!a.ack) x._ids.push(a.id); if (new Date(a.at) > new Date(x.at)) Object.assign(x, { ...a, _ids: x._ids }); if (a.ack && a.on_it && !x.on_it) x.on_it = a.on_it; } });
+  return [...g.values()].map(a => { const open = a._ids.length > 0; return `<div class="alert" style="margin-bottom:16px"><div class="who">${I('alert')}SOS</div><p><b>${esc(S.person(a.person_id)?.name || 'Staff')} pressed SOS.</b></p><p class="why">${fmt(a.at)}. Call them now. If anyone is hurt, call 911.</p>${open ? `<div class="foot"><button class="btn pri" data-ack="${a._ids.join(',')}">I’m on it</button></div>` : `<p style="margin:8px 0 0;font-weight:700">${esc(a.on_it || 'A manager')} is on it.</p>`}</div>`; }).join('');
+}
+function mySosCard() {
+  const m = S.d.mySos; if (!m || Date.now() - new Date(m.at) > 60 * 60e3) return '';
+  return `<div class="alert" style="margin-top:12px"><div class="who">${I('alert')}${T('Your SOS', 'Tu SOS')}</div><p><b>${m.acked ? T(`${esc(m.on_it || 'A manager')} is on it.`, `${esc(m.on_it || 'Un gerente')} ya viene.`) : T('Managers were told. Waiting for someone to answer.', 'Los gerentes ya saben. Esperando respuesta.')}</b></p><p class="why">${fmt(m.at)}. ${T('If someone is hurt, call 911.', 'Si alguien está herido, llame al 911.')}</p></div>`;
+}
 function vHome() {
   const p = me(); const items = decideItems();
   const rows = [
@@ -101,6 +112,7 @@ function vHome() {
     `<a class="row" href="#m/settings">${I('doc')}<div class="tx"><b>Settings and data</b><span>Hotel hours, copy setup to another device</span></div>${I('chev')}</a>`,
   ].filter(Boolean);
   return `<div class="wrap in">${header()}
+  ${inCloud() ? sosPinned(p) + mySosCard() : ''}
   <p class="eye">${esc(S.d.hotel.name)} · ${nowSA()}</p>
   <h1>Good ${new Date().getHours() < 12 ? 'morning' : 'day'}, ${esc(p.name)}.</h1>
   <p class="sub">${items.length ? `Rosa lists ${items.length} ${items.length === 1 ? 'thing' : 'things'} for you to decide, most important first.` : 'Nothing needs you right now.'}</p>
@@ -225,10 +237,9 @@ function decideItems() {
   const push = (tier, icon, title, html, key) => out.push({ tier, icon, title, html, key: key || title });
   // Safety first. Several alerts about the same person become one row.
   const grouped = new Map();
-  mine.filter(a => ['sos', 'safety'].includes(a.kind)).forEach(a => { const k = a.kind + (a.person_id || ''); const g = grouped.get(k); if (!g) grouped.set(k, { ...a, _ids: [a.id] }); else { g._ids.push(a.id); if (new Date(a.at) > new Date(g.at)) Object.assign(g, { ...a, _ids: g._ids }); } });
+  mine.filter(a => ['safety'].includes(a.kind)).forEach(a => { const k = a.kind + (a.person_id || ''); const g = grouped.get(k); if (!g) grouped.set(k, { ...a, _ids: [a.id] }); else { g._ids.push(a.id); if (new Date(a.at) > new Date(g.at)) Object.assign(g, { ...a, _ids: g._ids }); } });
   grouped.forEach(a => { const why = (a.why || '').replace(/for (\d+) min/, (m, n) => 'for ' + longMins(+n)); const title = a.kind === 'sos' ? `${S.person(a.person_id)?.name || 'Staff'} pressed SOS` : why.split('. ')[0].replace(/ and no manager has answered/, '');
     push(1, 'alert', title, alertCard({ ...a, id: a._ids.join(','), why }), 'g' + a._ids[0]); });
-  S.d.alerts.filter(a => a.kind === 'sos' && a.ack && a.on_it && a.to === p.id && Date.now() - new Date(a.at) < 30 * 60e3).forEach(a => push(1, 'alert', `${S.person(a.person_id)?.name || 'Staff'} pressed SOS`, alertCard(a), 'on' + a.id));
   mine.filter(a => a.kind === 'needs-talk').forEach(a => push(1, 'users', `${S.person(a.person_id)?.name} asked for help before work`, alertCard(a), a.id));
   mine.filter(a => a.kind === 'absence' && (S.d.attendance || {})[a.person_id] !== 'in').forEach(a => push(1, 'users', `${S.person(a.person_id)?.name} is out today`, alertCard(a), a.id));
   if (canSee('hiring')) (S.d.drafts || []).filter(d => d.status === 'waiting' && d.kind === 'offer').forEach(d => { const c = S.cand(d.cand_id); push(2, 'doc', `Send the offer to ${c?.name || 'the candidate'}?`, `<div class="rosa"><div class="who">${I('doc')}Hiring · offer</div><p>Send the offer to ${esc(c?.name || 'the candidate')}?</p><p class="why">Rosa drafted it. Only you can send an offer or set pay.</p><div class="foot"><a class="btn pri" href="#h">Open and decide</a></div></div>`, d.id); });
@@ -742,6 +753,7 @@ function vPerson(id) {
 function vSettings() {
   return `<div class="wrap narrow in">${header({ back: '#m' })}<p class="eye">Settings</p><h1>Settings and data</h1>
   ${inCloud() ? `<form id="setForm" class="card"><label class="f" style="margin-top:0">Hotel name</label><input class="inp" name="name" value="${esc(S.d.hotel.name)}"><label class="f">Front desk phone</label><input class="inp" name="phone" inputmode="tel" value="${esc(S.d.hotel.profile?.phone || '')}" placeholder="(210) 555-0100"><label class="f">Address</label><input class="inp" name="address" value="${esc(S.d.hotel.profile?.address || '')}"><div class="foot"><button class="btn pri" type="submit">Save</button></div></form>
+  ${inCloud() ? `<h2>Who gets SOS</h2><form id="sosForm" class="card"><p style="margin:0 0 4px;color:var(--muted);font-size:14px">Shelby always gets every SOS. Choose who else is called at the same moment.</p><label class="f">Send to</label><select class="inp" name="mode" ${S.d.me?.owner ? '' : 'disabled'}><option value="clocked_in" ${S.d.hotel.sos_mode !== 'all_managers' ? 'selected' : ''}>Managers who are clocked in</option><option value="all_managers" ${S.d.hotel.sos_mode === 'all_managers' ? 'selected' : ''}>All managers, clocked in or not</option></select>${S.d.people.filter(mgrAny).map(x => `<label class="row" style="margin-top:8px;cursor:pointer"><div class="tx"><b>${esc(x.name)}</b><span>${x.owner ? 'Always receives SOS' : 'Receives SOS'}</span></div><input type="checkbox" name="on_${esc(x.id)}" ${x.owner || !x.sos_off ? 'checked' : ''} ${x.owner || !S.d.me?.owner ? 'disabled' : ''} style="width:24px;height:24px"></label>`).join('')}${S.d.me?.owner ? '<div class="foot"><button class="btn pri" type="submit">Save</button></div>' : ''}</form>` : ''}
   ${inCloud() ? `<h2>Facts Rosa may use</h2><form id="factsForm" class="card"><p style="margin:0 0 4px;color:var(--muted);font-size:14px">Rosa writes posts only about what you confirm here. “Free” is allowed only where you pick Free. Rosa never promises safety.</p>${FACTS.map(([k, n]) => `<label class="f">${n}</label><select class="inp" name="f_${k}"><option value="">Not confirmed</option><option value="yes" ${S.d.hotel.profile?.facts?.[k] === 'yes' ? 'selected' : ''}>Yes, we have it</option><option value="free" ${S.d.hotel.profile?.facts?.[k] === 'free' ? 'selected' : ''}>Yes, and it is free</option></select>`).join('')}<div class="foot"><button class="btn pri" type="submit">Save facts</button></div></form>` : ''}
   <h2>Rooms<span class="n">${(S.d.rooms || []).length}</span></h2><div class="card"><p style="margin:0 0 12px;color:var(--muted);font-size:15px">${[...new Set((S.d.rooms || []).map(r => r.floor))].sort().map(f => `Floor ${f}: ${(S.d.rooms || []).filter(r => r.floor === f).length}`).join(' · ') || 'No rooms yet'}. Rooms that are not on this list are refused everywhere.</p>
    <form id="roomsAddForm"><div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px"><div><label class="f" style="margin-top:0">Floor</label><input class="inp" name="floor" type="number" inputmode="numeric" min="1" max="60" required></div><div><label class="f" style="margin-top:0">First room</label><input class="inp" name="from" type="number" inputmode="numeric" required></div><div><label class="f" style="margin-top:0">Last room</label><input class="inp" name="to" type="number" inputmode="numeric" required></div></div><label class="f">Skip these numbers (optional)</label><input class="inp" name="skip" placeholder="213, 206"><div class="foot"><button class="btn" type="submit">Add these rooms</button></div></form></div>` : `<form id="hotelForm" class="card"><label class="f" style="margin-top:0">Hotel name</label><input class="inp" name="name" value="${esc(S.d.hotel.name)}"><div class="foot"><button class="btn pri" type="submit">Save</button></div></form>`}
@@ -770,6 +782,7 @@ function vStaffHome() {
   const next = tasks.find(t => !(sess.practice ? sess.pdone?.includes(t.id) : S.runFor(t.id, p.id)));
   return `<div class="wrap narrow in">${header({ staff: true })}
   <div class="prog"><i style="width:${tasks.length ? Math.round(doneN / tasks.length * 100) : 0}%"></i></div>
+  ${inCloud() ? mySosCard() : ''}
   <p class="eye">${T('Today', 'Hoy')} · ${doneN} / ${tasks.length}</p>
   <h1>${T('Hi', 'Hola')}, ${esc(p.name)}.</h1>
   ${next ? `<button class="btn pri big" data-start="${next.id}">${I('chev')}${T('Start', 'Empezar')}: ${esc(tt(next, 'title'))}</button>` : `<div class="rosa"><div class="who">${I('check')}${tasks.length ? T('All done', 'Todo listo') : T('No tasks set', 'Sin tareas')}</div><p>${tasks.length ? T('Every task is done. Thank you.', 'Todas las tareas están listas. Gracias.') : T('No tasks are set for you today. Use the cards below, or ask your manager.', 'No hay tareas para usted hoy. Use las tarjetas de abajo o pregunte a su gerente.')}</p></div>`}
@@ -1394,7 +1407,7 @@ function startCloud() {
 { const _r = render; render = function () { if (location.hash.startsWith('#s/clip/') && document.getElementById('ytp') && document.querySelector('[data-init]')) return; _r(); hydratePhotos(); initClip(); }; }
 
 document.addEventListener('submit', async (e) => {
-  const id = e.target.id; if (!['pickupForm', 'incForm', 'setForm', 'roomsAddForm', 'sopForm', 'factsForm', 'mkPostForm', 'mkRateForm', 'mkLeadForm', 'mkResForm', 'oooForm'].includes(id)) return;
+  const id = e.target.id; if (!['pickupForm', 'incForm', 'setForm', 'roomsAddForm', 'sopForm', 'factsForm', 'sosForm', 'mkPostForm', 'mkRateForm', 'mkLeadForm', 'mkResForm', 'oooForm'].includes(id)) return;
   e.preventDefault(); const fd = new FormData(e.target); const btn = e.target.querySelector('[type=submit]'); if (btn) btn.disabled = true;
   try {
     const hid = await Cloud.hotelId();
@@ -1406,6 +1419,7 @@ document.addEventListener('submit', async (e) => {
       if (!fl || !a || !z || z < a || !rows.length) throw new Error('Check the floor and the first and last room number');
       await Cloud.up('hotel_rooms', rows, 'hotel_id,room_no'); await Cloud.rpc('seed_rooms', { p_rooms: rows.map(r => ({ no: r.room_no, floor: r.floor, kind: 'co' })) }); await Cloud.pull(S); toast(`${rows.length} rooms added.`); }
     if (id === 'sopForm') { const sid = e.target.dataset.sop; await Cloud.req('/rest/v1/sops?id=eq.' + sid, { method: 'PATCH', body: JSON.stringify({ topic_en: fd.get('topic_en').trim(), topic_es: (fd.get('topic_es') || '').trim() || null, words: (fd.get('words') || '').trim(), en: fd.get('en').trim(), es: (fd.get('es') || '').trim() || null, updated_at: new Date().toISOString() }) }); await Cloud.pull(S); toast('Saved'); }
+    if (id === 'sosForm') { const off = S.d.people.filter(x => mgrAny(x) && !x.owner && !fd.has('on_' + x.id)).map(x => x.id); await Cloud.rpc('set_sos_prefs', { p_mode: fd.get('mode'), p_off: off }); await Cloud.pull(S); toast('Saved. Shelby always gets SOS.'); }
     if (id === 'factsForm') { const facts = {}; FACTS.forEach(([k]) => { if (fd.get('f_' + k)) facts[k] = fd.get('f_' + k); }); const profile = { ...(S.d.hotel.profile || {}), facts }; await Cloud.req('/rest/v1/hotels?id=eq.' + hid, { method: 'PATCH', body: JSON.stringify({ profile }) }); await Cloud.pull(S); toast('Saved. Rosa will use only these facts.'); }
     if (id === 'mkPostForm') { const f = e.target; const body = { title: fd.get('title').trim(), caption: fd.get('caption').trim(), offer: (fd.get('offer') || '').trim() || null, discount_pct: +(fd.get('disc') || 0), post_day: fd.get('day') || null };
       if (f.dataset.id) await Cloud.req('/rest/v1/mkt_posts?id=eq.' + f.dataset.id, { method: 'PATCH', body: JSON.stringify({ ...body, status: 'draft' }) });

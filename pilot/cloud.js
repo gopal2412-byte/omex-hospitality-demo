@@ -44,14 +44,14 @@ export const Cloud = {
   // Pull what this person may see into the store. Returns true if anything changed.
   async pull(S) {
     const today = new Date().toLocaleDateString('en-CA', { timeZone: S.db.hotel?.tz || 'America/Chicago' });
-    const [prof, hotels, roles, pr, tasks, dir, people, runs, alerts, acc, hts, hist, rms, att, nen, nou, imok, jobs, cands, drafts, fit, ecl, dly, rpt, upk, fcs, sup, bit, prq, absn, pxa, iss, dsk, tcl, cvw, rhs, hld, lnc, lgd, spk, tpn, inc, sop, mkp, mkr, mkl, mkx, ooo] = await Promise.all([
+    const [prof, hotels, roles, pr, tasks, dir, people, runs, alerts, acc, hts, hist, rms, att, nen, nou, imok, jobs, cands, drafts, fit, ecl, dly, rpt, upk, fcs, sup, bit, prq, absn, pxa, iss, dsk, tcl, cvw, rhs, hld, lnc, lgd, spk, tpn, inc, sop, mkp, mkr, mkl, mkx, ooo, msos] = await Promise.all([
       this.rpc('my_profile'),
-      this.get('hotels?select=id,name,tz,hours,bar_open,clips_per_shift,profile,mkt_max_discount,mkt_rate_limit&limit=1'),
+      this.get('hotels?select=id,name,tz,hours,bar_open,clips_per_shift,profile,mkt_max_discount,mkt_rate_limit,sos_mode&limit=1'),
       this.get('roles?select=id,name_en,name_es,team,icon,shift,backup_person_id,dashboard,work_text_en,work_text_es&limit=200'),
       this.get('person_roles?select=person_id,role_id&limit=2000'),
       this.get('tasks?select=id,role_id,person_id,title_en,title_es,when_slot,importance,locked_reason,target_min,owner_person_id,steps,is_basic,published,version,updated_at,window_from,window_to,days&limit=2000'),
       this.rpc('hotel_directory'),
-      this.get('people?select=id,name,lang,is_lead,is_owner,work_days,work_from,work_to&limit=500'),
+      this.get('people?select=id,name,lang,is_lead,is_owner,work_days,work_from,work_to,sos_off&limit=500'),
       this.get(`task_runs?select=id,task_id,person_id,run_date,status,proof,at&run_date=eq.${today}&limit=2000`),
       this.get('alerts?select=id,kind,task_id,from_person_id,to_person_id,detail,acked,at&order=at.desc&limit=100'),
       this.get('person_access?select=person_id,area,level&limit=2000'),
@@ -93,15 +93,16 @@ export const Cloud = {
       this.get('mkt_leads?select=id,org,kind,arrive,nights,rooms,stage,note,draft,created_at&order=created_at.desc&limit=100').catch(() => []),
       this.get('mkt_results?select=id,post_id,label,channel,views,likes,comments,shares,dms,bookings,revenue,logged_at&order=logged_at.desc&limit=100').catch(() => []),
       this.get(`room_ooo?select=id,room_no,from_day,to_day,reason&to_day=gte.${today}&order=from_day&limit=100`).catch(() => []),
+      this.rpc('my_sos').catch(() => []),
     ]);
     this.prof = prof;
     const full = new Map(people.map(p => [p.id, p]));
     const byPerson = {}; pr.forEach(x => (byPerson[x.person_id] ||= []).push(x.role_id));
     const next = {
-      hotel: { ...(S.db.hotel || {}), mkt_max_discount: hotels[0]?.mkt_max_discount ?? 10, mkt_rate_limit: hotels[0]?.mkt_rate_limit ?? 10, profile: hotels[0]?.profile || {}, name: hotels[0]?.name || 'Hotel', tz: hotels[0]?.tz || 'America/Chicago', hours: hotels[0]?.hours, bar_open: !!hotels[0]?.bar_open, clips_per_shift: hotels[0]?.clips_per_shift ?? 1 },
-      reports: rpt, issues: iss, rhist: rhs, hold: hld || [], linen: lnc || [], laundry: lgd || [], pickups: spk || [], punches: tpn || [], incidents: inc || [], mkPosts: mkp || [], mkRates: mkr || [], mkLeads: mkl || [], mkRes: mkx || [], ooo: ooo || [], deskIssues: dsk, clips: tcl, views: cvw, upkeep: upk, forecast: fcs, suppliers: sup, buys: bit, quotes: prq,
+      hotel: { ...(S.db.hotel || {}), mkt_max_discount: hotels[0]?.mkt_max_discount ?? 10, mkt_rate_limit: hotels[0]?.mkt_rate_limit ?? 10, sos_mode: hotels[0]?.sos_mode || 'clocked_in', profile: hotels[0]?.profile || {}, name: hotels[0]?.name || 'Hotel', tz: hotels[0]?.tz || 'America/Chicago', hours: hotels[0]?.hours, bar_open: !!hotels[0]?.bar_open, clips_per_shift: hotels[0]?.clips_per_shift ?? 1 },
+      reports: rpt, issues: iss, rhist: rhs, hold: hld || [], linen: lnc || [], laundry: lgd || [], pickups: spk || [], punches: tpn || [], incidents: inc || [], mkPosts: mkp || [], mkRates: mkr || [], mkLeads: mkl || [], mkRes: mkx || [], ooo: ooo || [], mySos: (msos && msos[0]) || null, deskIssues: dsk, clips: tcl, views: cvw, upkeep: upk, forecast: fcs, suppliers: sup, buys: bit, quotes: prq,
       roles: roles.map(r => ({ ...r, backup_person_id: r.backup_person_id || '' })),
-      people: dir.map(d => ({ work: { days: full.get(d.id)?.work_days || [], from: full.get(d.id)?.work_from ?? null, to: full.get(d.id)?.work_to ?? null }, id: d.id, name: d.name, lang: full.get(d.id)?.lang || d.lang, lead: d.is_lead, owner: !!full.get(d.id)?.is_owner, roles: byPerson[d.id] || [], pin: '', })),
+      people: dir.map(d => ({ sos_off: !!full.get(d.id)?.sos_off, work: { days: full.get(d.id)?.work_days || [], from: full.get(d.id)?.work_from ?? null, to: full.get(d.id)?.work_to ?? null }, id: d.id, name: d.name, lang: full.get(d.id)?.lang || d.lang, lead: d.is_lead, owner: !!full.get(d.id)?.is_owner, roles: byPerson[d.id] || [], pin: '', })),
       me: { owner: !!prof.owner, access: { ...(prof.access || {}), ...Object.fromEntries(pxa.filter(x => x.person_id === this.pid).map(x => [x.area, x.level])) }, hiring_tasks: prof.hiring_tasks || [] },
       access: [...acc, ...pxa].reduce((m, x) => ((m[x.person_id] ||= {})[x.area] = x.level, m), {}),
       htasks: hts.reduce((m, x) => ((m[x.person_id] ||= []).push(x.task), m), {}),
