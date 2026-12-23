@@ -179,7 +179,7 @@ export const Cloud = {
     else if (kind === 'extra') await this.up('extra_clean', [{ id: row.id, hotel_id: hid, room_no: row.room_no, reason: row.reason, requested_by: this.pid }]);
     else if (kind === 'extradone') await this.req('/rest/v1/extra_clean?id=eq.' + row, { method: 'PATCH', body: JSON.stringify({ done_at: new Date().toISOString() }) });
     else if (kind === 'daily') { await this.del('daily_roles', `day=eq.${isoDate(S.today())}&role_id=eq.${row.role_id}`); if (row.person_id) await this.up('daily_roles', [{ hotel_id: hid, day: isoDate(S.today()), role_id: row.role_id, person_id: row.person_id }]); }
-    else if (kind === 'ack') await this.req('/rest/v1/alerts?id=eq.' + row, { method: 'PATCH', body: JSON.stringify({ acked: true }) });
+    else if (kind === 'ack') { const isSos = (window.__S?.d.alerts || []).find(x => x.id === row)?.kind === 'sos'; if (isSos) await this.rpc('ack_sos', { p_id: row }); else await this.req('/rest/v1/alerts?id=eq.' + row, { method: 'PATCH', body: JSON.stringify({ acked: true }) }); }
   },
 
   pushSupported() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && window.top === window; },
