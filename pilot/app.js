@@ -48,10 +48,11 @@ const go = (h) => { location.hash = h; };
 
 function header(opts = {}) {
   const p = me();
-  const right = opts.staff
-    ? `<button class="sos" data-act="sos">SOS</button>`
-    : `${p ? `<button class="pill" data-act="signout">${esc(p.name)} · ${T('Sign out', 'Salir')}</button>` : ''}`;
-  const left = opts.back ? `<a class="iconbtn" href="${opts.back}" aria-label="Back">${I('left')}</a>` : (opts.staff ? `<div class="lang"><button class="${L() === 'en' ? 'on' : ''}" data-lang="en">EN</button><button class="${L() === 'es' ? 'on' : ''}" data-lang="es">ES</button></div>` : '');
+  const sosBtn = p ? `<button class="sos" data-act="sos" aria-label="SOS">SOS</button>` : '';
+  const right = opts.staff || opts.back
+    ? sosBtn
+    : sosBtn;
+  const left = opts.back ? `<a class="iconbtn" href="${opts.back}" aria-label="Back">${I('left')}</a>` : (opts.staff ? `<div class="lang"><button class="${L() === 'en' ? 'on' : ''}" data-lang="en">EN</button><button class="${L() === 'es' ? 'on' : ''}" data-lang="es">ES</button></div>` : (p ? `<button class="pill" data-act="signout">${esc(p.name)} · ${T('Sign out', 'Salir')}</button>` : ''));
   return `<header class="app"><div class="l">${left}</div><button class="logo" data-act="home" aria-label="Home"><img src="logo.png" alt="${APP_NAME}"></button><div class="r">${right}</div></header>`;
 }
 

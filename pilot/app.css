@@ -139,3 +139,6 @@ textarea.inp{min-height:96px;resize:vertical}
 
 a.chip{text-decoration:none;color:inherit}
 .foot .btn{white-space:nowrap}
+
+header.app .r{display:flex;gap:8px;align-items:center;justify-content:flex-end}
+header.app .r .pill{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px}
