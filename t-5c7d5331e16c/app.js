@@ -7,6 +7,9 @@ const S = new LocalStore();
 window.__S = S;
 document.title = APP_NAME;
 import * as Live from './living.js';
+import { vendorsInit, vVendors } from './vendors.js';
+import { assignInit, vAssign, assignRow, assignCard, assignSelect } from './assign.js';
+let PIPD = null, pipTried = false; // PIP data is private: read from the database for the owner only, never shipped in the app files
 import { ROOMS as HR, roomOf } from './hotel.js';
 const $app = document.getElementById('app');
 const I = (k, c = '') => `<svg class="i ${c}" viewBox="0 0 24 24" aria-hidden="true">${P[k] || P.circle}</svg>`;
@@ -24,6 +27,8 @@ try { sess = JSON.parse(sessionStorage.getItem('omex-sess') || '{}'); } catch { 
 const saveSess = () => { try { sessionStorage.setItem('omex-sess', JSON.stringify(sess)); } catch {} };
 const me = () => sess.pid && S.person(sess.pid);
 const inCloud = () => !!S.cloud;
+assignInit({ get S() { return S; }, I, esc, header: (o) => header(o), render: () => render(), toast: (m) => toast(m), inCloud: () => inCloud(), todayIso: () => todayIso(), usDay: (d) => usDay(d) });
+vendorsInit({ I, esc, header: (o) => header(o), render: () => render(), people: () => ((S.d && S.d.people) || (S.db && S.db.people) || []).map(p => p.name).filter(Boolean) });
 const AREAS = [
   ['Run the hotel', [['today', 'Today', 'Tasks, roles, rooms and alerts for the day'], ['briefs', 'Rosa briefs', 'Monday GM brief and the monthly summary'], ['decisions', 'Decisions', 'Only the Yes questions in their own areas'], ['safety', 'Safety', 'Exit plan, drills, lone-worker alerts, incidents']]],
   ['Money and sales', [['rates', 'Rates and demand', 'Nightly rate plan and the events behind it'], ['purchases', 'Purchases', 'Suppliers, items and the prices you type'], ['marketing', 'Marketing', 'Rosa’s marketing plan, leads and offers'], ['post_studio', 'Post Studio', 'Event posts. Posting still needs your Yes'], ['leads', 'Group leads', 'Groups coming to San Antonio and Rosa’s drafts'], ['social', 'Social results', 'Views, likes and DMs for each post'], ['contracts', 'Sales contracts', 'Group, corporate and event contracts']]],
@@ -78,6 +83,7 @@ function vSignIn() {
   <div class="people">${S.d.people.map(p => `<button data-signin="${p.id}">${I(isMgr(p) ? 'brief' : (S.role(p.roles[0])?.icon || 'users'))}<b>${esc(p.name)}</b><span>${p.roles.map(r => esc(S.role(r)?.name_en || '')).join(', ')}${p.lead ? ' · Property lead' : ''}</span></button>`).join('')}</div>
   <p class="note">Saved on this device only. Shelby can copy the setup to another device from Settings.</p>
   <h2>Hotel sign-in</h2>
+  <p class="note" style="margin-bottom:10px"><b>Test version.</b> Use made-up details only: no real guest, staff or card information. The SOS button here does not call anyone for real help; in a real emergency call 911.</p>
   <form id="cloudForm" class="card"><label class="f" style="margin-top:0">Hotel code</label><input class="inp" name="code" autocomplete="off" autocapitalize="characters" placeholder="Ask your manager">
   <label class="f">Your name</label><input class="inp" name="name" autocomplete="off">
   <label class="f">6-digit PIN</label><input class="inp" name="pin" inputmode="numeric" maxlength="6" autocomplete="off" type="password">
@@ -100,6 +106,10 @@ function mySosCard() {
 function areaRows() {
   const rows = [
     inCloud() ? `<button class="row" data-pushon id="pushRow">${I('bell')}<div class="tx"><b>Alerts on this phone</b><span id="pushState">Checking…</span></div>${I('chev')}</button>` : '',
+    !inCloud() || S.d.me?.owner ? `<a class="row" href="#m/renew">${I('clock')}<div class="tx"><b>Renewals and bills</b><span>Permits, certificates and bills: what is due, and the papers to show</span></div>${I('chev')}</a>` : '',
+    !inCloud() || S.d.me?.owner ? assignRow() : '',
+    !inCloud() || S.d.me?.owner ? `<a class="row" href="#m/vendors">${I('people')}<div class="tx"><b>Vendor scout</b><span>Rosa finds licensed vendors before a renewal is due</span></div>${I('chev')}</a>` : '',
+    !inCloud() || S.d.me?.owner ? `<a class="row" href="#m/pip">${I('build')}<div class="tx"><b>PIP planning</b><span>Hilton’s renovation plan: what to decide, areas, King room</span></div>${I('chev')}</a>` : '',
     inCloud() && S.d.me?.owner ? `<a class="row" href="#m/access">${I('lock')}<div class="tx"><b>Access</b><span>Choose what each manager sees and does</span></div>${I('chev')}</a>` : '',
     canSee('today') ? `<a class="row" href="#m/roles">${I('list')}<div class="tx"><b>Roles and tasks</b><span>${S.d.roles.length} roles · ${S.d.tasks.length} tasks · ${S.d.tasks.filter(t => t.importance === 'crit').length} Critical</span></div>${I('chev')}</a>` : '',
     canSee('hiring') ? `<a class="row" href="#h">${I('users')}<div class="tx"><b>Hiring</b><span>Owner: ${esc(S.hiringOwner().name)} · ${S.d.candidates.filter(c => !['hired', 'not-now'].includes(c.stage)).length} active</span></div>${I('chev')}</a>` : '',
@@ -137,9 +147,11 @@ let decList = false, decAt = 0;
 function vHome() {
   const p = me();
   return `<div class="wrap in lv">${header({ areas: true })}<div class="lvcol in">
-${inCloud() ? sosPinned(p) + mySosCard() : ''}
+${inCloud() ? sosPinned(p) + mySosCard() : ''}${assignCard()}
   <p class="eye">${esc(S.d.hotel.name)} · ${nowSA()}</p><p class="lvhi">${greet(esc(p.name))}</p>
-  ${vDecide()}</div></div>`;
+  ${rnHomeStrip(true)}
+  ${vDecide()}
+  ${rnHomeStrip(false)}</div></div>`;
 }
 
 function vAccess() {
@@ -277,6 +289,24 @@ function decideItems() {
     (S.d.issues || []).filter(i => i.status === 'open').forEach(i => push(i.hazard ? 1 : 2, i.hazard ? 'alert' : 'bed', `Verify room ${i.room_no}: ${i.problem}`, issueCard(i), 'iss' + i.id));
     (S.d.issues || []).filter(i => i.status === 'awaiting_explanation').forEach(i => push(3, 'bed', `Room ${i.room_no}: waiting for the housekeeper’s explanation`, `<div class="rosa"><div class="who">${I('bed')}Room ${esc(i.room_no)}</div><p>Cleaning mistake recorded</p><p class="why">Waiting for the housekeeper’s explanation. The explanation, decision and letter steps are not part of this pilot.</p></div>`, 'aw' + i.id));
   }
+  // Joined cases (rooms first): open signals about the same room from two or more places become one card.
+  if (canSee('today') && inCloud()) {
+    const now = Date.now(), day = 864e5, by = new Map();
+    (S.d.rosaSigs || []).filter(x => x.key_type === 'room').forEach(x => { const g = by.get(x.key_id) || []; g.push(x); by.set(x.key_id, g); });
+    by.forEach((g, room) => {
+      if (g.length < 2) return;
+      const dec = (S.d.rosaDecs || []).find(x => x.key_type === 'room' && x.key_id === room && now - Date.parse(x.decided_at) < (x.answer === 'no' ? 7 : 30) * day);
+      const tier = Math.min(...g.map(x => x.tier));
+      // A hidden room comes back at once with a safety item, or (after a No) with any newer report.
+      if (dec && tier > 1 && !(dec.answer === 'no' && g.some(x => Date.parse(x.seen_at) > Date.parse(dec.decided_at)))) return;
+      const faults = g.filter(x => x.area === 'rooms').length, guest = g.filter(x => x.area === 'guest').length;
+      const parts = [faults && `${faults} fault${faults === 1 ? '' : 's'}`, guest && `${guest} guest report${guest === 1 ? '' : 's'}`].filter(Boolean).join(' and ');
+      const old = g.some(x => now - Date.parse(x.seen_at) > 7 * day);
+      const lines = g.slice(0, 5).map(x => `<li><b>${esc(x.area === 'guest' ? 'Front desk' : x.area === 'rooms' ? 'Housekeeping' : x.area)}</b><span>${esc(x.what)}</span></li>`).join('');
+      push(tier <= 1 ? 1 : 2, 'bed', `Room ${room}: ${parts || g.length + ' open items'}`, `<div class="rosa"><div class="who">${I('bed')}Rosa joined ${g.length} items</div><p>Room ${esc(room)}: ${esc(parts || g.length + ' open items')}</p><p class="why">Several reports about one room. Fix the cause once, then keep the room on watch.${old ? ' Some of this is over 7 days old.' : ''}</p><ul class="rcsrc">${lines}</ul><label class="rccostl">Cost, USD (optional)<input class="rccost" inputmode="decimal" placeholder="0.00" aria-label="Cost in USD, optional"></label><p class="why">If you say Yes, Rosa checks in 30 days whether a new fault came up in this room.</p><div class="foot" style="display:grid;grid-template-columns:2fr 1fr 1fr"><button class="btn pri" data-rc="yes" data-rk="${esc(room)}" data-rt="${esc(`Room ${room}: ${parts}`)}">Yes, fix it</button><button class="btn" data-rc="no" data-rk="${esc(room)}" data-rt="${esc(`Room ${room}: ${parts}`)}">No</button><a class="btn" href="#m/rooms">Change</a></div></div>`, 'rc' + room);
+    });
+  }
+  mine.filter(a => a.kind === 'renewal' && !a.ack).forEach(a => push(a.days < 0 ? 1 : a.days <= 7 ? 2 : 3, 'clock', a.why || 'Renewal due', `<div class="alert"><div class="who">${I('clock')}Renewal</div><p>${esc(a.why || a.name || '')}</p><p class="why">${fmt(a.at)}</p><div class="foot"><a class="btn pri" href="#m/renew">Open renewals</a><button class="btn" data-ack="${a.id}">Seen</button></div></div>`, a.id));
   mine.filter(a => a.kind === 'room-fault').forEach(a => push(a.level === 'hazard' ? 1 : 2, 'wrench', a.why || 'Room fault', alertCard(a), a.id));
   const ex = (S.d.extra || []).length; if (ex) push(2, 'broom', `${ex} room${ex === 1 ? '' : 's'} need${ex === 1 ? 's' : ''} an extra clean`, `<div class="rosa"><div class="who">${I('broom')}Extra clean</div><p>${ex} room${ex === 1 ? '' : 's'} need${ex === 1 ? 's' : ''} an extra clean</p><p class="why">Asked by the front desk. Housekeeping marks them done.</p><div class="foot"><a class="btn pri" href="#s/extra">Open the list</a></div></div>`, 'extra');
   if (canSee('today')) { const req = (S.d.upkeep || []).filter(i => i.required && upkState(i) === 'over'); if (req.length) push(2, 'alert', `${req.length} required upkeep job${req.length === 1 ? ' is' : 's are'} overdue`, `<div class="rosa"><div class="who">${I('alert')}Upkeep</div><p>${req.length} required job${req.length === 1 ? ' is' : 's are'} overdue</p><p class="why">${esc(req[0].task)}${req.length > 1 ? ' and more' : ''}. Required jobs never wait for a slow day.</p><div class="foot"><a class="btn pri" href="#m/upkeep">Open the schedule</a></div></div>`, 'reqover');
@@ -307,6 +337,177 @@ function jobCard(i, can) {
   return `<div class="card"><div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start"><div><b>${esc(i.task)}</b><span style="display:block;color:var(--muted);font-size:13px;margin-top:4px">${i.required ? 'Required · ' : ''}${esc(i.who || '')}${i.minutes ? ' · ' + i.minutes + ' min' : ''} · last done ${i.last_done ? i.last_done.slice(5, 7) + '/' + i.last_done.slice(8) + '/' + i.last_done.slice(0, 4) : 'never'}</span></div>${upkChip(i)}</div>
     ${can ? `<div class="foot" style="margin-top:12px;align-items:center"><label style="color:var(--muted);font-size:13px">Every <input class="inp" style="width:92px;min-height:44px;display:inline-block;text-align:center;padding:0 8px" type="number" min="1" max="800" data-upkevery="${i.id}" value="${i.every_days}"> days</label><button class="btn" data-upkdone="${i.id}">${I('check')}Done today</button></div>` : ''}</div>`;
 }
+
+// ---------- Renewals and bills (Shelby only): reminders, never payments ----------
+let RN_AMT = false, rnAdd = false, RN = null, rnTried = false, RNP = {}, rnMsg = '';
+const rnUsd = (n) => n == null || n === '' ? '' : '$' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const rnDmy = (d) => d ? d.slice(5, 7) + '/' + d.slice(8, 10) + '/' + d.slice(0, 4) : '';
+const rnDays = (d) => d ? Math.round((new Date(d + 'T12:00:00') - new Date(new Date().toLocaleDateString('en-CA') + 'T12:00:00')) / 864e5) : null;
+const RN_CYC = [['monthly', 'Monthly'], ['quarterly', 'Quarterly'], ['yearly', 'Yearly'], ['2years', 'Every 2 yrs'], ['3years', 'Every 3 yrs'], ['unknown', 'I don’t know']];
+const RN_SAMPLE = () => { const t = (n) => new Date(Date.now() + n * 864e5).toLocaleDateString('en-CA'); return [
+  { id: 's1', name: 'Credit card (one line per card)', kind: 'bill', source: 'good', cycle: 'monthly', cycle_confirmed: true, next_due: t(8) },
+  { id: 's0', name: 'Property lease', kind: 'bill', source: 'good', cycle: 'monthly', cycle_confirmed: true, next_due: t(6), amount_usd: 12000 },
+  { id: 's2', name: 'Electricity', kind: 'bill', source: 'good', cycle: 'monthly', cycle_confirmed: true, next_due: t(15) },
+  { id: 's3', name: 'Hotel occupancy tax return', kind: 'permit', source: 'law', cycle: 'monthly', cycle_confirmed: true, next_due: t(26), source_url: 'https://comptroller.texas.gov/taxes/file-pay/due-dates.php' },
+  { id: 's4', name: 'Elevator certificate', kind: 'permit', source: 'law', cycle: 'yearly', cycle_confirmed: true, next_due: t(52), source_url: 'https://www.tdlr.texas.gov/elevator/elefaq.htm' },
+  { id: 's5', name: 'Boiler certificate', kind: 'permit', source: 'law', cycle: 'unknown', cycle_confirmed: false, next_due: null, source_url: 'https://www.tdlr.texas.gov/boilers/blrfaq.htm' },
+  { id: 's6', name: 'Pool license', kind: 'permit', source: 'law', cycle: 'yearly', cycle_confirmed: false, next_due: null, source_url: 'https://sa.gov/Directory/Departments/SAMHD/Licenses-Food-Permits/Public-Pool' }]; };
+function rnLoad() {
+  if (RN) return;
+  if (!inCloud()) { RN = RN_SAMPLE(); return; }
+  if (rnTried) return; rnTried = true;
+  const q = (cols) => Cloud.get('renewal_items?select=' + cols + '&active=eq.true&order=next_due.asc.nullslast&limit=200');
+  const base = 'id,name,kind,source,source_url,cycle,cycle_confirmed,last_done,next_due,vendor';
+  q(base).then(async r => { RN = r || []; try { const am = await Cloud.get('renewal_amounts?select=item_id,amount_usd&limit=500'); RN_AMT = true; am.forEach(x => { const i = RN.find(y => y.id === x.item_id); if (i) i.amount_usd = Number(x.amount_usd); }); } catch { RN_AMT = false; } render(); }).catch(() => { rnTried = false; });
+}
+function rnRow(i) {
+  const d = rnDays(i.next_due), col = d === null ? 'var(--muted)' : d < 0 ? 'var(--red,#e5594f)' : d <= 14 ? 'var(--amber,#e0a43a)' : 'var(--green,#5cb07a)';
+  const tag = i.source === 'law' ? 'Law' : i.source === 'hilton' ? 'Hilton' : '';
+  const sub = i.next_due ? (i.cycle_confirmed ? '' : 'Cycle not confirmed · ') + (RN_CYC.find(c => c[0] === i.cycle) || [0, ''])[1] : 'Needs a first date';
+  return `<a class="row" href="#m/renew/${i.id}"><span style="width:8px;height:8px;border-radius:50%;background:${col};flex:none"></span><div class="tx"><b>${esc(i.name)}${tag ? ` <span class="tag" style="display:inline-block;width:auto;font-size:11px;border:1px solid var(--line);border-radius:6px;padding:1px 6px;color:var(--muted)">${tag}</span>` : ''}</b><span>${esc(sub)}</span></div><span style="text-align:right;font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap">${i.amount_usd != null ? rnUsd(i.amount_usd) + '<br>' : ''}${i.next_due ? rnDmy(i.next_due) + '<br>' + (d < 0 ? (-d) + ' days late' : d + ' days') : 'Set up'}</span></a>`;
+}
+function rnHomeStrip(urgent) {
+  if (inCloud() && !S.d.me?.owner) return ''; rnLoad(); if (!RN) return '';
+  const hot = RN.some(i => i.next_due && rnDays(i.next_due) <= 3);
+  if (urgent !== hot) return '';
+  const due = RN.filter(i => i.next_due && rnDays(i.next_due) <= (i.kind === 'bill' ? 7 : 30)).sort((x, y) => x.next_due < y.next_due ? -1 : 1);
+  if (!due.length) return '';
+  return `<div class="card" style="margin:12px 0"><b>Due soon</b>${due.slice(0, 4).map(rnRow).join('')}${due.length > 4 ? `<a class="row" href="#m/renew"><div class="tx"><b>All ${due.length} due</b></div>${I('chev')}</a>` : ''}</div>`;
+}
+function vRenew(id, extra) {
+  if (inCloud() && !S.d.me?.owner) return `<div class="wrap narrow in">${header({ back: '#m' })}<h1>Renewals and bills</h1><div class="card" style="margin-top:16px">Only Shelby sees this.</div></div>`;
+  rnLoad();
+  const sample = !inCloud() ? '<p style="color:var(--muted);margin:4px 0 12px">Sample dates only.</p>' : '';
+  if (!RN) return `<div class="wrap narrow in">${header({ back: '#m' })}<h1>Renewals and bills</h1><div class="card" style="margin-top:16px">Loading…</div></div>`;
+  if (id && id !== 'show') {
+    const i = RN.find(x => x.id === id); if (!i) return `<div class="wrap narrow in">${header({ back: '#m/renew' })}<h1>Not found</h1></div>`;
+    if (!inCloud() && !RNP[id]) RNP[id] = []; if (inCloud() && !RNP[id]) { RNP[id] = []; Cloud.get(`renewal_papers?select=id,file_path,issued_on,expires_on,uploaded_at&item_id=eq.${id}&order=uploaded_at.desc&limit=20`).then(r => { RNP[id] = r || []; render(); }).catch(() => {}); }
+    const papers = RNP[id] || [];
+    return `<div class="wrap narrow in">${header({ back: '#m/renew' })}<h1>${esc(i.name)}</h1>${sample}
+      <h2 style="margin:16px 0 8px;font-size:16px">How often?</h2>
+      <div class="chips" style="flex-wrap:wrap;gap:6px">${RN_CYC.map(c => `<button class="chip" style="padding:0 11px;min-height:44px" data-rcycle="${c[0]}" data-rid="${i.id}" aria-pressed="${i.cycle === c[0]}">${c[1]}</button>`).join('')}</div>
+      <p style="color:var(--muted);font-size:13px;margin:6px 0">${i.cycle_confirmed ? '' : 'Not confirmed. Rosa suggests; your certificate or the official page settles it. '}${i.source_url ? `<a href="${esc(i.source_url)}" target="_blank" rel="noopener">Official source</a>` : ''}</p>
+      <label style="display:block;color:var(--muted);font-size:13px;margin-top:12px">Last done</label><input class="inp" type="date" id="rnLast" value="${esc(i.last_done || '')}">
+      <label style="display:block;color:var(--muted);font-size:13px;margin-top:12px">Next due or runs out</label><input class="inp" type="date" id="rnNext" value="${esc(i.next_due || '')}">
+      <label style="display:block;color:var(--muted);font-size:13px;margin-top:12px">Amount (USD, optional)</label><input class="inp" id="rnAmt" inputmode="decimal" placeholder="0.00" value="${i.amount_usd != null ? esc(i.amount_usd) : ''}">
+      <label style="display:block;color:var(--muted);font-size:13px;margin-top:12px">Who does it</label><input class="inp" id="rnVendor" value="${esc(i.vendor || '')}" placeholder="Vendor name and phone">
+      <button class="btn" style="margin-top:14px;width:100%" data-rsave="${i.id}">Save</button>
+      <h2 style="margin:22px 0 8px;font-size:16px">When it is time</h2>
+      <div class="card"><p style="margin:0 0 8px">Have ready: the last paper and your sign-in for the official page. Rosa does not fill in, send or pay anything here.</p>
+      ${i.source_url ? `<a class="btn" style="display:flex;align-items:center;justify-content:center;min-height:50px" href="${esc(i.source_url)}" target="_blank" rel="noopener">Open the official page</a>` : '<p style="color:var(--muted);margin:0">No official page on file for this one.</p>'}
+      <button class="btn" style="margin-top:10px;width:100%" data-rndone="${i.id}">Done. Set the next date</button></div>
+      <h2 style="margin:22px 0 8px;font-size:16px">Papers</h2><p style="color:var(--muted);font-size:13px;margin:0 0 6px">To show an inspector: open the paper and tap Show. This needs a connection, so open the papers you may need before you walk in.</p>
+      ${papers.map(p => `<div class="row"><div class="tx"><b>${rnDmy(p.uploaded_at.slice(0, 10))}</b><span>${p.expires_on ? 'Runs out ' + rnDmy(p.expires_on) : esc(p.name || 'Saved paper')}</span></div><button class="chip" style="min-height:44px" data-rshow="${esc(p.file_path)}">Show</button></div>`).join('') || '<div class="card" style="color:var(--muted)">No paper yet.</div>'}
+      <label class="btn" style="display:flex;align-items:center;justify-content:center;gap:8px;min-height:50px;margin-top:10px">${I('doc')} Add photo or PDF<input type="file" id="rnFile" accept="image/*,application/pdf" data-rid="${i.id}" hidden></label>
+      <p style="color:var(--muted);font-size:13px">${esc(rnMsg)}</p></div>`;
+  }
+  const g = { a: [], b: [], c: [] };
+  RN.forEach(i => { const d = rnDays(i.next_due); (d === null ? g.c : d <= 14 ? g.a : g.b).push(i); });
+  [g.a, g.b].forEach(a => a.sort((x, y) => x.next_due < y.next_due ? -1 : 1));
+  const sec = (t, a) => a.length ? `<h2 style="margin:18px 0 6px;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)">${t}</h2>${a.map(rnRow).join('')}` : '';
+  return `<div class="wrap narrow in">${header({ back: '#m' })}<h1>Renewals and bills</h1>${sample}<div class="rosa"><div class="who">${I('light')}Rosa suggests</div><p>Enter each date once and add the paper. Next time you only add the new paper. I remind you ahead and never pay for you.</p></div>${rnAdd ? `<div class="card" style="margin:12px 0"><b>New reminder</b><input class="inp" id="rnNName" placeholder="Name, for example Property lease" style="margin-top:8px"><input class="inp" id="rnNAmt" inputmode="decimal" placeholder="Amount in USD (optional)" style="margin-top:8px"><div class="chips" style="flex-wrap:wrap;gap:6px;margin-top:8px">${RN_CYC.slice(0, 5).map(c => `<button class="chip" style="min-height:44px;padding:0 11px" data-rncyc="${c[0]}" aria-pressed="${(window.__rnNC || 'monthly') === c[0]}">${c[1]}</button>`).join('')}</div><label style="display:block;color:var(--muted);font-size:13px;margin-top:8px">First date due</label><input class="inp" type="date" id="rnNDate"><button class="btn" style="margin-top:10px;width:100%" data-rnnew="1">Add reminder</button></div>` : `<button class="btn" style="margin:12px 0;width:100%" data-rnopen="1">Add a reminder</button>`}${sec('This week and next', g.a)}${sec('Later', g.b)}${sec('Needs a first date', g.c)}</div>`;
+}
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-rcycle],[data-rsave],[data-rshow],[data-rndone],[data-rnopen],[data-rncyc],[data-rnnew]'); if (!b) return;
+  const d = b.dataset;
+  try {
+    if (d.rnopen) { rnAdd = true; window.__rnNC = 'monthly'; render(); }
+    else if (d.rncyc) { window.__rnNC = d.rncyc; const v = ['rnNName', 'rnNAmt', 'rnNDate'].map(k => document.getElementById(k).value); render(); ['rnNName', 'rnNAmt', 'rnNDate'].forEach((k, n) => { document.getElementById(k).value = v[n]; }); }
+    else if (d.rnnew) { const name = document.getElementById('rnNName').value.trim(); if (!name) { toast('Add a name first'); return; } const am = parseFloat(String(document.getElementById('rnNAmt').value).replace(/[$,]/g, '')); const row = { name, kind: 'bill', source: 'good', cycle: window.__rnNC || 'monthly', cycle_confirmed: true, next_due: document.getElementById('rnNDate').value || null, amount_usd: isNaN(am) ? null : Math.round(am * 100) / 100 };
+      if (inCloud()) { const { amount_usd, ...irow } = row; const hid = await Cloud.hotelId(); const ins = await Cloud.req('/rest/v1/renewal_items', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify([{ ...irow, hotel_id: hid }]) }); if (amount_usd != null && RN_AMT && ins?.[0]) await Cloud.up('renewal_amounts', [{ item_id: ins[0].id, hotel_id: hid, amount_usd }], 'item_id'); RN = null; rnTried = false; } else RN.push({ id: 'n' + Date.now(), ...row }); rnAdd = false; render(); }
+    else if (d.rcycle) { const i = RN.find(x => x.id === d.rid); i.cycle = d.rcycle; i.cycle_confirmed = d.rcycle !== 'unknown'; if (inCloud()) await Cloud.req('/rest/v1/renewal_items?id=eq.' + i.id, { method: 'PATCH', body: JSON.stringify({ cycle: i.cycle, cycle_confirmed: i.cycle_confirmed }) }); render(); }
+    else if (d.rsave) { const i = RN.find(x => x.id === d.rsave); i.last_done = document.getElementById('rnLast').value || null; i.next_due = document.getElementById('rnNext').value || null; i.vendor = document.getElementById('rnVendor').value || null; const am = parseFloat(String(document.getElementById('rnAmt').value).replace(/[$,]/g, '')); i.amount_usd = isNaN(am) ? null : Math.round(am * 100) / 100; if (inCloud()) await Cloud.req('/rest/v1/renewal_items?id=eq.' + i.id, { method: 'PATCH', body: JSON.stringify({ last_done: i.last_done, next_due: i.next_due, vendor: i.vendor }) }); if (inCloud() && RN_AMT) { if (i.amount_usd == null) await Cloud.del('renewal_amounts', 'item_id=eq.' + i.id); else await Cloud.up('renewal_amounts', [{ item_id: i.id, hotel_id: await Cloud.hotelId(), amount_usd: i.amount_usd }], 'item_id'); } toast('Saved'); location.hash = '#m/renew'; }
+    else if (d.rshow) { const u = d.rshow.startsWith('blob:') ? d.rshow : await Cloud.renewSigned(d.rshow); window.open(u, '_blank'); }
+    else if (d.rndone) { const i = RN.find(x => x.id === d.rndone); const m = { monthly: 1, quarterly: 3, yearly: 12, '2years': 24, '3years': 36 }[i.cycle]; if (!m) { toast('Pick how often first'); return; }
+      const base = new Date((i.next_due || new Date().toLocaleDateString('en-CA')) + 'T12:00:00'); base.setMonth(base.getMonth() + m);
+      const wasDue = i.next_due; i.last_done = new Date().toLocaleDateString('en-CA'); i.next_due = base.toLocaleDateString('en-CA');
+      if (inCloud() && RN_AMT) await Cloud.up('renewal_payments', [{ item_id: i.id, hotel_id: await Cloud.hotelId(), due_on: wasDue, amount_usd: i.amount_usd ?? null }]);
+      if (inCloud()) await Cloud.req('/rest/v1/renewal_items?id=eq.' + i.id, { method: 'PATCH', body: JSON.stringify({ last_done: i.last_done, next_due: i.next_due }) });
+      toast('Next date: ' + rnDmy(i.next_due) + '. Add the new paper.'); render(); }
+  } catch (x) { toast(x.message); }
+});
+document.addEventListener('change', async (e) => {
+  const el = e.target; if (el.id !== 'rnFile' || !el.files[0]) return;
+  if (!inCloud()) { const f = el.files[0]; (RNP[el.dataset.rid] ||= []).unshift({ id: 'l' + Date.now(), file_path: URL.createObjectURL(f), name: f.name, uploaded_at: new Date().toISOString() }); rnMsg = 'Paper saved (sample, on this screen only).'; render(); return; }
+  try { rnMsg = 'Saving the paper…'; render(); const path = await Cloud.renewUp(el.files[0]); await Cloud.up('renewal_papers', [{ item_id: el.dataset.rid, hotel_id: await Cloud.hotelId(), file_path: path }]); delete RNP[el.dataset.rid]; rnMsg = 'Paper saved.'; } catch (x) { rnMsg = x.message; }
+  render();
+});
+// ---------- PIP planning (Shelby only): Hilton's Property Improvement Plan, read only ----------
+const pipMoney = (n) => '$' + Math.round(n).toLocaleString('en-US');
+const pipM = (m) => m >= 1 ? '$' + m.toFixed(2) + 'M' : '$' + Math.round(m * 1000) + 'k';
+const pipNum = (a, b) => `<span style="display:inline-block;text-align:right;white-space:nowrap;font-size:14px;font-variant-numeric:tabular-nums">${a}</span>`;
+const PIPMON = { Jan: 1, Feb: 2, Mar: 3, Apr: 4, May: 5, Jun: 6, Jul: 7, Aug: 8, Sep: 9, Oct: 10, Nov: 11, Dec: 12 };
+const pip2 = (n) => String(n).padStart(2, '0');
+const pipDt = (t) => String(t || '').replace(/\b(\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* (\d{4})/g, (m, d, mo, y) => pip2(PIPMON[mo]) + '/' + pip2(d) + '/' + y).replace(/\b(\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/g, (m, d, mo) => pip2(PIPMON[mo]) + '/' + pip2(d) + '/2026');
+const pipTime = (due) => { const m = /^(\d\d)\/(\d\d)\/(\d{4})/.exec(due || ''); return m ? +(m[3] + m[1] + m[2]) : 99999999; };
+function pipNorm(d) {
+  if (!d) return null;
+  d.all.forEach(i => { for (const k of ['lo', 'hi', 'defLo', 'defHi']) i[k] ||= 0; i.sub ||= ''; i.gate ||= ''; i.plan ||= ''; i.hilton ||= ''; i.due ||= ''; i.why = (d.whys || [])[i.w] || ''; });
+  const e = d.evi, T = e?.T || [], g = (x) => x >= 0 ? pipDt(T[x]) : '';
+  d.ev = {}; Object.entries(e?.ev || {}).forEach(([k, v]) => { d.ev[k] = { s: g(v[0]), d: g(v[1]), e: g(v[2]) }; });
+  d.qa = (e?.qa || []).map(q => ({ a: g(q[0]), f: g(q[1]), g: q[2], p: q[3], x: g(q[4]), o: g(q[5]), st: g(q[6]) }));
+  const e2 = d.evi2, T2 = e2?.T || [], g2 = (x) => x >= 0 ? pipDt(T2[x]) : '';
+  d.qa2 = (e2?.qa || []).map(q => ({ a: g2(q[0]), f: g2(q[1]), g: q[2], p: q[3], x: g2(q[4]), o: g2(q[5]), st: g2(q[6]) }));
+  d.all.forEach(i => { i.plan = pipDt(i.plan); i.hilton = pipDt(i.hilton); i.why = pipDt(i.why); i.req = pipDt(i.req); i.due = pipDt(i.due); });
+  d.qaTotal = e?.qaTotal || 0; d.qaPts = e?.qaPts || 0;
+  return d;
+}
+function pipJob(i) {
+  let r = String(i.req || i.sub || i.area).replace(/\((FRCM|RISK)\)\s*/g, '');
+  const k = r.indexOf(' - '); if (k > 0 && k < 70) r = r.slice(k + 3);
+  r = r.split(/\.\s/)[0].replace(/\.$/, '').trim();
+  if (r.length > 80) { const c = r.slice(30).search(/[,;:]| (and|to|so|with|that|which|where) /); if (c >= 0 && c + 30 <= 110) r = r.slice(0, c + 30).trim(); }
+  return r.charAt(0).toUpperCase() + r.slice(1);
+}
+function pipItem(i) {
+  const cost = i.hi ? pipMoney(i.lo) + ' to ' + pipMoney(i.hi) : i.defHi ? 'deferred ' + pipMoney(i.defLo) + ' to ' + pipMoney(i.defHi) : '–';
+  const perm = i.gate ? (/^None/i.test(i.gate) ? 'Permission: none needed' : 'Permission: ' + i.gate) : 'Permission: not confirmed';
+  return `<details class="card" style="margin-top:8px"><summary style="cursor:pointer;display:flex;gap:12px;min-height:44px;align-items:center"><span style="min-width:0;flex:1"><b>${esc(pipJob(i))}</b><span style="display:block;color:var(--muted);font-size:13px">${esc(i.area)} · ${esc(i.id)}${i.due ? ' · by ' + i.due : ''}</span><span style="display:block;text-align:right;margin-top:4px;font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap">${cost}</span></span></summary><p style="color:var(--soft);margin:10px 0 0"><b>Hilton requires:</b> ${esc(i.req)}<br><b>Our plan:</b> ${esc(i.plan || i.why)}<br><b>${esc(perm)}</b>${i.hilton ? '<br><b>Tell Hilton:</b> ' + esc(i.hilton) : ''}</p></details>`;
+}
+function vPip() {
+  const PIP = PIPD;
+  if (inCloud() && !S.d.me?.owner) return `<div class="wrap narrow in">${header({ back: '#m' })}<h1>PIP planning</h1><div class="card" style="margin-top:16px">Only Shelby sees the PIP plan.</div></div>`;
+  if (!PIP) {
+    if (inCloud() && !pipTried) { pipTried = true; Cloud.get('pip_plan?select=data&limit=1').then(r => { PIPD = pipNorm(r?.[0]?.data); render(); }).catch(() => { pipTried = false; }); }
+    return `<div class="wrap narrow in">${header({ back: '#m' })}<h1>PIP planning</h1><div class="card" style="margin-top:16px">${inCloud() ? 'Loading the plan…' : 'The PIP plan is kept in the private database. It does not show in sample mode.'}</div></div>`;
+  }
+  const parts = location.hash.split('/'), tab = parts[2] || 'now', cut = parseInt(parts[3]) || 25000;
+  const tabs = [['now', 'Do now'], ['areas', 'Areas'], ['items', 'Items'], ['proof', 'Proof'], ['plan', 'Plan']];
+  const lo = PIP.totLo ?? 0, hi = PIP.totHi ?? 0, A = PIP.all;
+  const live = A.filter(i => i.phase !== 'Complete' && i.ask !== 'Request deferral' && i.ask !== 'Request waiver');
+  const startNow = live.filter(i => i.phase === 'Phase 0' && i.hi <= cut && /^None/i.test(i.gate));
+  const soon = live.filter(i => pipTime(i.due) <= 20261231).sort((a, b) => pipTime(a.due) - pipTime(b.due) || a.hi - b.hi);
+  const small = live.filter(i => i.hi > 0 && i.hi <= cut && !startNow.includes(i));
+  const big = live.filter(i => i.hi > cut);
+  const deferred = A.filter(i => i.ask === 'Request deferral' || i.ask === 'Request waiver');
+  const done = A.filter(i => i.phase === 'Complete');
+  const sum = (l, k) => l.reduce((t, i) => t + i[k], 0);
+  const range = (l) => pipMoney(sum(l, 'lo')) + ' to ' + pipMoney(sum(l, 'hi'));
+  const sec = (t, sub, l, open, by) => `<h2 style="margin:22px 0 4px;font-size:16px">${t} · ${l.length}</h2><p style="color:var(--muted);font-size:13px;margin:0 0 8px">${sub}${l.length && sum(l, 'hi') ? ' · ' + range(l) : ''}</p>` + (l.length ? l.slice().sort(by === 'due' ? (a, b) => pipTime(a.due) - pipTime(b.due) || a.hi - b.hi : (a, b) => a.hi - b.hi).map(pipItem).join('') : `<div class="card" style="color:var(--muted)">None at this limit.</div>`);
+  const decide = PIP.decide || [];
+  const cuts = [10000, 25000, 50000, 100000];
+  const body = tab === 'now' ? `<div class="rosa"><div class="who">${I('spark')}Rosa suggests</div><p>Start the small jobs below first, then take the bigger ones one at a time.</p><p class="why">Council view: the dollar limit is a suggestion that Shelby can change. Items are listed as free to start only where the files confirm that no permission is needed. Everything else shows “not confirmed” until someone checks.</p></div>
+      <h2 style="margin:22px 0 8px;font-size:16px">What Shelby decides</h2>${decide.map(d => `<div class="card" style="margin-top:8px"><div style="display:flex;justify-content:space-between;gap:12px"><b>${d[0]}</b><span style="color:var(--muted);font-size:13px;white-space:nowrap">${d[2]}</span></div><p style="margin:8px 0 0;color:var(--soft)">${d[1]}</p></div>`).join('')}
+      <h2 style="margin:22px 0 8px;font-size:16px">“Small” means up to</h2><div class="chips" style="flex-wrap:nowrap;gap:6px">${cuts.map(c => `<a class="chip" style="padding:0 8px;flex:1;justify-content:center;font-size:14px" href="#m/pip/now/${c}" aria-pressed="${c === cut}">${pipMoney(c)}</a>`).join('')}</div>
+      ${sec('Due soon', 'Hilton’s earliest dates, soonest first. Permission shown on each item; “not confirmed” means check first', soon, 0, 'due')}${sec('Start now', 'Phase 0, small, no permission needed (confirmed)', startNow.filter(i => !soon.includes(i)), 0, 'due')}${sec('Small, check permission first', 'Low cost; whether Hilton or the City must approve is not confirmed', small.filter(i => !soon.includes(i)), 0, 'due')}`
+    : tab === 'areas' ? `<div class="card" style="padding:8px 16px">${PIP.areas.map(a => `<details style="padding:12px 0;border-bottom:1px solid var(--line)"><summary style="display:flex;justify-content:space-between;gap:12px;cursor:pointer;min-height:44px;align-items:center"><b style="flex:1;min-width:0">${esc(a.name)}</b>${pipNum(pipM(a.lo) + ' to ' + pipM(a.hi))}</summary><p style="color:var(--soft);margin:8px 0 0">${esc(a.items)}.<br>Needs: ${esc(a.approvals)}.<br>When: ${esc(a.when)}.</p></details>`).join('')}<div style="display:flex;justify-content:space-between;gap:12px;padding:14px 0 8px;border-top:2px solid var(--steel)"><b style="flex:1">Total before contingency</b>${pipNum(pipM(lo) + ' to ' + pipM(hi))}</div></div><p class="why" style="margin-top:12px;color:var(--muted)">Rough order of magnitude, Texas pricing late 2026. Not a contractor quote. Draft cost report of ${PIP.asOf}.</p>`
+    : tab === 'items' ? `<p style="color:var(--muted);font-size:13px;margin:0">All ${A.length} Hilton items, grouped by what they need. Limit: ${pipMoney(cut)} (change it on Do now).</p>${sec('Needs approval or big money', 'Accepted; above the limit', big)}${sec('Asked Hilton to defer or waive', 'Not in the commitment until Hilton answers', deferred)}${sec('Done', 'Already complete', done)}`
+    : tab === 'proof' ? (() => {
+      const ev = PIP.ev || {}, order = { 'Phase 0': 0, 'Phase 1': 1, 'Phase 2': 2, 'Phase 3': 3 };
+      const miss = live.filter(i => !(ev[i.id]?.d || ev[i.id]?.e)).sort((a, b) => (order[a.phase] ?? 9) - (order[b.phase] ?? 9) || a.hi - b.hi);
+      const near = miss.filter(i => i.phase === 'Phase 0' || i.phase === 'Phase 1');
+      const have = live.filter(i => ev[i.id]?.d || ev[i.id]?.e);
+      const row = (i) => `<div class="card" style="margin-top:8px"><b>${esc(pipJob(i))}</b><span style="display:block;color:var(--muted);font-size:13px">${esc(i.area)} · ${esc(i.id)} · ${esc(i.phase)}${i.due ? ' · by ' + i.due : ''}</span><span style="display:block;color:var(--soft);font-size:13px;margin-top:4px">${esc(ev[i.id]?.s || '')}${ev[i.id]?.d ? ' · ' + esc(ev[i.id].d) : ''}</span></div>`;
+      const qrow = (q) => `<div class="card" style="margin-top:8px"><div style="display:flex;gap:12px;align-items:flex-start"><span style="min-width:0;flex:1"><b>${esc(q.f)}</b><span style="display:block;color:var(--muted);font-size:13px">${esc(q.a)} · ${esc(q.o)} · ${esc(q.st)}</span><span style="display:block;color:var(--soft);font-size:13px;margin-top:4px">${esc(q.x)}</span></span><span style="width:52px;text-align:right;font-variant-numeric:tabular-nums;font-size:14px"><b>${q.p}</b><span style="display:block;color:var(--muted);font-size:12px">pts</span></span></div></div>`;
+      return `<p style="color:var(--muted);font-size:13px;margin:0">What is done and what proof is on file. Nothing here is sent to Hilton.</p>
+        <h2 style="margin:22px 0 4px;font-size:16px">No proof on file yet, due soonest · ${near.length}</h2><p style="color:var(--muted);font-size:13px;margin:0 0 8px">Phase 0 and 1 items. ${miss.length} of ${live.length} live items have no proof on file.</p>${near.map(row).join('')}
+        <h2 style="margin:22px 0 4px;font-size:16px">Proof on file · ${have.length}</h2><p style="color:var(--muted);font-size:13px;margin:0 0 8px">Items with a record of work done or a quote.</p>${have.map(row).join('')}
+        ${PIP.qa.length ? `<h2 style="margin:22px 0 4px;font-size:16px">Hilton’s QA findings, 11/11/2026</h2><p style="color:var(--muted);font-size:13px;margin:0 0 8px">Hilton found 182. ${PIP.qa.length + PIP.qa2.length} of them lost points (${PIP.qaPts.toLocaleString('en-US')} in all); the other ${182 - PIP.qa.length - PIP.qa2.length} are monitor-only with no points and are not listed. The ${PIP.qa.length} biggest come first, points in one column.</p>${PIP.qa.map(qrow).join('')}<details style="margin-top:12px"><summary class="chip" style="display:flex;min-height:44px;align-items:center;justify-content:center;cursor:pointer">Show all ${PIP.qa2.length} smaller findings</summary>${PIP.qa2.map(qrow).join('')}</details>` : ''}`;
+    })()
+    : `<div class="card">${PIP.steps.map(s => `<div style="padding:10px 0;border-bottom:1px solid var(--line)"><b>${s.n}. ${esc(s.what)}</b><span style="display:block;color:var(--muted);font-size:13px">Depends on: ${esc(s.dep)} · Hilton update: ${esc(s.update)}</span></div>`).join('')}</div><h2 style="margin:20px 0 8px;font-size:16px">Still needed</h2>${PIP.need.map(n => `<div class="card" style="margin-top:8px"><b>${esc(n.what)}</b><span style="display:block;color:var(--muted);font-size:13px">${esc(n.why)} · ${esc(n.who)}</span></div>`).join('')}`;
+  return `<div class="wrap narrow in">${header({ back: '#m' })}<h1>PIP planning</h1><p style="color:var(--muted);margin:4px 0 12px">${esc(PIP.title)} · full PIP ${pipM(lo)} to ${pipM(hi)} before contingency · draft</p><div class="chips" style="flex-wrap:nowrap;gap:6px;margin-bottom:16px">${tabs.map(t => `<a class="chip" style="padding:0 6px;flex:1 1 auto;justify-content:center;font-size:13px" href="#m/pip/${t[0]}/${cut}" aria-pressed="${tab === t[0]}">${t[1]}</a>`).join('')}</div>${body}</div>`;
+}
+
 function vUpkeep() {
   const items = S.d.upkeep || []; const can = lvlOf('today') === 'do';
   const att = items.filter(i => upkState(i) !== 'ok').sort((a, b) => upkLeft(a) - upkLeft(b));
@@ -766,7 +967,7 @@ function vTask(id, roleId) {
   return `<div class="wrap narrow in">${header({ back })}<p class="eye">${esc(who ? who.name : (r?.name_en || ''))} · ${id === 'new' ? 'New task' : 'Task'}</p><h1>${id === 'new' ? 'Add a task' : esc(t.title_en || 'Task')}</h1><p class="sub">Pictures first, very few words. One step per screen for staff.</p>
   ${t.basic ? '' : `<div class="card" style="margin-bottom:16px"><label class="f" style="margin-top:0">Who gets it</label>
    <div class="chips"><button class="chip" aria-pressed="${!who}" data-who="role">${I('users')}Whole role${homeRole ? ': ' + esc(homeRole.name_en) : ''}</button><button class="chip" aria-pressed="${!!who}" data-who="one">${I('people')}One person</button></div>
-   ${who ? `<select class="inp" style="margin-top:8px" data-f="person_id" aria-label="Person">${S.d.people.map(p => `<option value="${p.id}" ${p.id === t.person_id ? 'selected' : ''}>${esc(p.name)}${p.roles.length ? ' · ' + esc(S.role(p.roles[0])?.name_en || '') : ''}</option>`).join('')}</select>
+   ${who ? `${assignSelect('style="margin-top:8px" data-f="person_id" aria-label="Person"', t.person_id, { raw: true })}
    <p class="hint">${I('eye')}Only ${esc(who.name)} sees this task, in their own wizard. Others on the same role don’t.</p>`
    : `<p class="hint">${I('users')}${homeRole ? `Everyone with ${esc(homeRole.name_en)}${holders.length ? ` (${holders.map(p => esc(p.name)).join(', ')})` : ''} gets it in their wizard.` : 'Pick a role first.'}</p>`}</div>`}
   <div class="card">
@@ -777,7 +978,7 @@ function vTask(id, roleId) {
    <p class="hint">${I('clock')}For planning and coaching only. Never changes pay, and never counts down at staff.</p>
    <label class="f">Time window</label><div class="chips">${WINDOWS.map(([n, a, b]) => `<button class="chip" aria-pressed="${(t.window_from ?? null) === a && (t.window_to ?? null) === b}" data-win="${a ?? ''}|${b ?? ''}">${n}</button>`).join('')}</div>
    <label class="f">Days</label><div class="chips"><button class="chip" aria-pressed="${!(t.days && t.days.length)}" data-days="all">Every day</button><button class="chip" aria-pressed="${(t.days || []).join() === '1,2,3,4,5'}" data-days="wk">Weekdays only</button></div>
-   ${barTask(t) ? `<div class="lock" style="margin-top:16px">${I('lock')}<div><b>The bar is closed</b><span>The TABC license has not been renewed, so a bar task can’t be published yet.</span></div></div>` : ''}
+   ${barTask(t) ? `<div class="lock" style="margin-top:16px">${I('lock')}<div><b>The bar is closed</b><span>Bar tasks are switched off for this hotel.</span></div></div>` : ''}
    ${callOutside(t) ? `<div class="rosa" style="margin-top:16px"><div class="who">${I('spark')}Rosa suggests</div><p>Sales and marketing calls only between 9 AM and 4 PM.</p><p class="why">Most offices are closed at night, so a call task at night wastes the shift. Rosa never raises a task outside its window.</p><div class="foot" style="margin-top:12px"><button class="btn pri" data-win="540|1020">Yes, 9 AM to 5 PM</button></div></div>` : ''}
    <label class="f">Task owner (gets the result and the alerts)</label>
    <select class="inp" data-f="owner_person_id"><option value="">No owner: backup, then property lead</option>${S.d.people.map(p => `<option value="${p.id}" ${t.owner_person_id === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
@@ -836,7 +1037,7 @@ function vSettings() {
   ${inCloud() ? `<h2>Facts Rosa may use</h2><form id="factsForm" class="card"><p style="margin:0 0 4px;color:var(--muted);font-size:14px">Rosa writes posts only about what you confirm here. “Free” is allowed only where you pick Free. Rosa never promises safety.</p>${FACTS.map(([k, n]) => `<label class="f">${n}</label><select class="inp" name="f_${k}"><option value="">Not confirmed</option><option value="yes" ${S.d.hotel.profile?.facts?.[k] === 'yes' ? 'selected' : ''}>Yes, we have it</option><option value="free" ${S.d.hotel.profile?.facts?.[k] === 'free' ? 'selected' : ''}>Yes, and it is free</option></select>`).join('')}<div class="foot"><button class="btn pri" type="submit">Save facts</button></div></form>` : ''}
   <h2>Rooms<span class="n">${(S.d.rooms || []).length}</span></h2><div class="card"><p style="margin:0 0 12px;color:var(--muted);font-size:15px">${[...new Set((S.d.rooms || []).map(r => r.floor))].sort().map(f => `Floor ${f}: ${(S.d.rooms || []).filter(r => r.floor === f).length}`).join(' · ') || 'No rooms yet'}. Rooms that are not on this list are refused everywhere.</p>
    <form id="roomsAddForm"><div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px"><div><label class="f" style="margin-top:0">Floor</label><input class="inp" name="floor" type="number" inputmode="numeric" min="1" max="60" required></div><div><label class="f" style="margin-top:0">First room</label><input class="inp" name="from" type="number" inputmode="numeric" required></div><div><label class="f" style="margin-top:0">Last room</label><input class="inp" name="to" type="number" inputmode="numeric" required></div></div><label class="f">Skip these numbers (optional)</label><input class="inp" name="skip" placeholder="213, 206"><div class="foot"><button class="btn" type="submit">Add these rooms</button></div></form></div>` : `<form id="hotelForm" class="card"><label class="f" style="margin-top:0">Hotel name</label><input class="inp" name="name" value="${esc(S.d.hotel.name)}"><div class="foot"><button class="btn pri" type="submit">Save</button></div></form>`}
-  ${inCloud() ? `<h2>Hours</h2><div class="card"><b>Restaurant</b><span style="display:block;color:var(--muted);font-size:15px;margin:4px 0 12px">6:00–10:00 AM and 5:00–9:00 PM</span><b>Bar</b><span style="display:block;color:var(--muted);font-size:15px;margin-top:4px">${S.d.hotel.bar_open ? 'Open' : 'Closed. The TABC license has not been renewed, so no bar tasks can be published.'}</span></div>` : ''}
+  ${inCloud() ? `<h2>Hours</h2><div class="card"><b>Restaurant</b><span style="display:block;color:var(--muted);font-size:15px;margin:4px 0 12px">6:00–10:00 AM and 5:00–9:00 PM</span><b>Bar</b><span style="display:block;color:var(--muted);font-size:15px;margin-top:4px">${S.d.hotel.bar_open ? 'Open' : 'Closed. Bar tasks are switched off for this hotel.'}</span></div>` : ''}
   ${inCloud() ? '' : `  <h2>Copy the setup to another device</h2>
   <div class="card"><p style="margin:0 0 16px;color:var(--muted);font-size:15px">Copy the setup code, send it to the other device, and paste it there. It holds roles, tasks, people and alerts.</p>
    <div class="foot" style="margin-top:0"><button class="btn" data-act="copyexport">${I('doc')}Copy setup code</button></div>
@@ -864,7 +1065,7 @@ function vStaffHome() {
   const roomCard = sess.practice ? '' : vNextRoom(p); const rs = myRooms(p);
   return `<div class="wrap narrow lv">${header({ staff: true })}<div class="lvcol in">
   <div class="prog"><i style="width:${tasks.length ? Math.round(doneN / tasks.length * 100) : 0}%"></i></div>
-  ${inCloud() ? mySosCard() : ''}
+  ${inCloud() ? mySosCard() : ''}${assignCard()}
   <p class="eye">${T('Today', 'Hoy')} · ${doneN} / ${tasks.length}</p>
   <h1>${T('Hi', 'Hola')}, ${esc(p.name)}.</h1>
   ${clockFirst ? clock + '<div style="height:12px"></div>' : ''}${roomCard}${roomCard ? '<div style="height:12px"></div>' : ''}
@@ -1248,7 +1449,7 @@ function render() {
     else html = vStaffHome();
   } else {
     const v = parts[1];
-    html = v === 'all' ? vAll() : v === 'mkt' ? vMkt(parts[2]) : v === 'ooo' ? vOoo() : v === 'hold' ? vHold() : v === 'shuttle' ? vShuttle() : v === 'safety' ? vSafety() : v === 'sops' ? vSops() : v === 'clips' ? vClips() : v === 'roomslook' ? vRoomsLook() : v === 'lastnight' ? `<div class="wrap narrow in">${header({ back: '#m' })}<h1>Last night’s entry</h1>${vNightSummary()}</div>` : v === 'tip' ? `<div class="wrap narrow in">${header({ back: '#m' })}<h1>Today’s best practice</h1>${(() => { const tip = S.tipFor(me().id); return tip ? `<div class="rosa"><div class="who">${I('light')}Knowledge corner</div><p>${esc(tip.en)}</p><p class="why">${esc(tip.why)} Source: ${esc(tip.source)}.</p></div>` : '<div class="card">No tip today.</div>'; })()}</div>` : v === 'upkeep' ? vUpkeep() : v === 'buy' ? vBuy(parts[2]) : v === 'board' ? vBoard('#m') : v === 'team' ? vTeam() : v === 'access' ? (parts[2] === 'history' ? vAccessHistory() : vAccess()) : v === 'roles' ? vRoles() : v === 'role' ? vRole(parts[2]) : v === 'task' ? vTask(parts[2], parts[3]) : v === 'people' ? vPeople() : v === 'person' ? vPerson(parts[2]) : v === 'alerts' ? vAlerts() : v === 'settings' ? vSettings() : v === 'practice' ? vPractice() : v === 'rooms' ? vRooms() : vHome();
+    html = v === 'all' ? vAll() : v === 'mkt' ? vMkt(parts[2]) : v === 'ooo' ? vOoo() : v === 'hold' ? vHold() : v === 'shuttle' ? vShuttle() : v === 'safety' ? vSafety() : v === 'sops' ? vSops() : v === 'clips' ? vClips() : v === 'roomslook' ? vRoomsLook() : v === 'lastnight' ? `<div class="wrap narrow in">${header({ back: '#m' })}<h1>Last night’s entry</h1>${vNightSummary()}</div>` : v === 'tip' ? `<div class="wrap narrow in">${header({ back: '#m' })}<h1>Today’s best practice</h1>${(() => { const tip = S.tipFor(me().id); return tip ? `<div class="rosa"><div class="who">${I('light')}Knowledge corner</div><p>${esc(tip.en)}</p><p class="why">${esc(tip.why)} Source: ${esc(tip.source)}.</p></div>` : '<div class="card">No tip today.</div>'; })()}</div>` : v === 'upkeep' ? vUpkeep() : v === 'pip' ? vPip() : v === 'renew' ? vRenew(parts[2], parts[3]) : v === 'assign' ? vAssign() : v === 'vendors' ? vVendors(parts[2]) : v === 'buy' ? vBuy(parts[2]) : v === 'board' ? vBoard('#m') : v === 'team' ? vTeam() : v === 'access' ? (parts[2] === 'history' ? vAccessHistory() : vAccess()) : v === 'roles' ? vRoles() : v === 'role' ? vRole(parts[2]) : v === 'task' ? vTask(parts[2], parts[3]) : v === 'people' ? vPeople() : v === 'person' ? vPerson(parts[2]) : v === 'alerts' ? vAlerts() : v === 'settings' ? vSettings() : v === 'practice' ? vPractice() : v === 'rooms' ? vRooms() : vHome();
   }
   if (parts[1] !== 'map') mapSel.guest = false;
   const same = h === lastHash; if (!same) document.querySelectorAll('.toast.undo').forEach(x => x.remove()); // an old Undo must not follow you to another screen
@@ -1383,7 +1584,7 @@ document.addEventListener('click', async (e) => {
   if (d.delstep !== undefined) { draft.steps.splice(+d.delstep, 1); render(); return; }
   if ('savetask' in d) {
     if (!draft.title_en.trim()) { toast('Give the task a name'); return; }
-    if (barTask(draft)) { toast('The bar is closed: the TABC license is not renewed. Bar tasks stay off.'); return; }
+    if (barTask(draft)) { toast('Bar tasks are switched off for this hotel.'); return; }
     draft.steps.forEach(s => { if (!s.label_en) s.label_en = draft.title_en; });
     if (draft.person_id === '' || (draft.person_id === null && !draft.role_id)) { toast('Choose a role or a person'); return; }
     const t = { ...draft }; delete t._for; delete t._role; S.upsertTask(t); const dest = t.person_id ? 'm/person/' + t.person_id : 'm/role/' + t.role_id; draft = null;
@@ -1409,6 +1610,9 @@ document.addEventListener('click', async (e) => {
   if (d.jobposted) { const j = S.job(d.jobposted); j.status = 'posted'; j.posted_at = new Date().toISOString(); S.save(); render(); return; }
   if (d.copyad) { const j = S.job(d.copyad); try { await navigator.clipboard.writeText(j.ad_en + '\n\n' + j.ad_es); toast('Ad copied in English and Spanish'); } catch { toast('Copy was blocked here. Select the text above.'); } return; }
   if (d.dismiss) { S.dismiss(d.dismiss); render(); return; }
+  if (d.rc) { b.disabled = true; try { const hid = await Cloud.hotelId(); const yes = d.rc === 'yes'; const raw = (b.closest('.rosa')?.querySelector('.rccost')?.value || '').replace(/[$,\s]/g, ''); const cost = raw !== '' && isFinite(+raw) && +raw >= 0 ? Math.round(+raw * 100) / 100 : null; const on = new Date(Date.now() + 30 * 864e5).toLocaleDateString('en-CA', { timeZone: S.db.hotel?.tz || 'America/Chicago' });
+    await Cloud.req('/rest/v1/rosa_decisions', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify([{ hotel_id: hid, key_type: 'room', key_id: d.rk, title: d.rt, answer: d.rc, option_taken: yes ? 'Fix the cause once' : null, expected: yes ? `No new fault in room ${d.rk}` : null, check_on: yes ? on : null, cost_usd: cost, decided_by: Cloud.pid }]) });
+    await Cloud.pull(S); toast(yes ? 'Saved. Rosa checks room ' + d.rk + ' on ' + on.slice(5, 7) + '/' + on.slice(8) + '/' + on.slice(0, 4) : 'Saved. Rosa will not ask about room ' + d.rk + ' for 7 days'); } catch (x) { toast(x.message); } render(); return; }
   // staff
   if (d.act === 'tipok') { sess.tipDay = S.today(); saveSess(); render(); return; }
   if (d.start) { proof = {}; go(`s/task/${d.start}/0`); return; }

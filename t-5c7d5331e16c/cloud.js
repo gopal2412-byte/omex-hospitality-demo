@@ -44,7 +44,7 @@ export const Cloud = {
   // Pull what this person may see into the store. Returns true if anything changed.
   async pull(S) {
     const today = new Date().toLocaleDateString('en-CA', { timeZone: S.db.hotel?.tz || 'America/Chicago' });
-    const [prof, hotels, roles, pr, tasks, dir, people, runs, alerts, acc, hts, hist, rms, att, nen, nou, imok, jobs, cands, drafts, fit, ecl, dly, rpt, upk, fcs, sup, bit, prq, absn, pxa, iss, dsk, tcl, cvw, rhs, hld, lnc, lgd, spk, tpn, inc, sop, mkp, mkr, mkl, mkx, ooo, msos] = await Promise.all([
+    const [prof, hotels, roles, pr, tasks, dir, people, runs, alerts, acc, hts, hist, rms, att, nen, nou, imok, jobs, cands, drafts, fit, ecl, dly, rpt, upk, fcs, sup, bit, prq, absn, pxa, iss, dsk, tcl, cvw, rhs, hld, lnc, lgd, spk, tpn, inc, sop, mkp, mkr, mkl, mkx, ooo, msos, rsg, rdc] = await Promise.all([
       this.rpc('my_profile'),
       this.get('hotels?select=id,name,tz,hours,bar_open,clips_per_shift,profile,mkt_max_discount,mkt_rate_limit,sos_mode&limit=1'),
       this.get('roles?select=id,name_en,name_es,team,icon,shift,backup_person_id,dashboard,work_text_en,work_text_es&limit=200'),
@@ -94,13 +94,15 @@ export const Cloud = {
       this.get('mkt_results?select=id,post_id,label,channel,views,likes,comments,shares,dms,bookings,revenue,logged_at&order=logged_at.desc&limit=100').catch(() => []),
       this.get(`room_ooo?select=id,room_no,from_day,to_day,reason&to_day=gte.${today}&order=from_day&limit=100`).catch(() => []),
       this.rpc('my_sos').catch(() => []),
+      this.get('rosa_signals?select=id,area,key_type,key_id,tier,what,amount_usd,due_on,seen_at&resolved_at=is.null&order=tier,seen_at.desc&limit=200').catch(() => []),
+      this.get('rosa_decisions?select=id,key_type,key_id,answer,check_on,result,decided_at&order=decided_at.desc&limit=100').catch(() => []),
     ]);
     this.prof = prof;
     const full = new Map(people.map(p => [p.id, p]));
     const byPerson = {}; pr.forEach(x => (byPerson[x.person_id] ||= []).push(x.role_id));
     const next = {
       hotel: { ...(S.db.hotel || {}), mkt_max_discount: hotels[0]?.mkt_max_discount ?? 10, mkt_rate_limit: hotels[0]?.mkt_rate_limit ?? 10, sos_mode: hotels[0]?.sos_mode || 'clocked_in', profile: hotels[0]?.profile || {}, name: hotels[0]?.name || 'Hotel', tz: hotels[0]?.tz || 'America/Chicago', hours: hotels[0]?.hours, bar_open: !!hotels[0]?.bar_open, clips_per_shift: hotels[0]?.clips_per_shift ?? 1 },
-      reports: rpt, issues: iss, rhist: rhs, hold: hld || [], linen: lnc || [], laundry: lgd || [], pickups: spk || [], punches: tpn || [], incidents: inc || [], mkPosts: mkp || [], mkRates: mkr || [], mkLeads: mkl || [], mkRes: mkx || [], ooo: ooo || [], mySos: (msos && msos[0]) || null, deskIssues: dsk, clips: tcl, views: cvw, upkeep: upk, forecast: fcs, suppliers: sup, buys: bit, quotes: prq,
+      reports: rpt, issues: iss, rhist: rhs, hold: hld || [], linen: lnc || [], laundry: lgd || [], pickups: spk || [], punches: tpn || [], incidents: inc || [], mkPosts: mkp || [], mkRates: mkr || [], mkLeads: mkl || [], mkRes: mkx || [], ooo: ooo || [], mySos: (msos && msos[0]) || null, rosaSigs: rsg || [], rosaDecs: rdc || [], deskIssues: dsk, clips: tcl, views: cvw, upkeep: upk, forecast: fcs, suppliers: sup, buys: bit, quotes: prq,
       roles: roles.map(r => ({ ...r, backup_person_id: r.backup_person_id || '' })),
       people: dir.map(d => ({ sos_off: !!full.get(d.id)?.sos_off, work: { days: full.get(d.id)?.work_days || [], from: full.get(d.id)?.work_from ?? null, to: full.get(d.id)?.work_to ?? null }, id: d.id, name: d.name, lang: full.get(d.id)?.lang || d.lang, lead: d.is_lead, owner: !!full.get(d.id)?.is_owner, roles: byPerson[d.id] || [], pin: '', })),
       me: { owner: !!prof.owner, access: { ...(prof.access || {}), ...Object.fromEntries(pxa.filter(x => x.person_id === this.pid).map(x => [x.area, x.level])) }, hiring_tasks: prof.hiring_tasks || [] },
@@ -208,6 +210,14 @@ export const Cloud = {
     return path;
   },
   async signed(path) { const j = await this.req('/storage/v1/object/sign/room-photos/' + path, { method: 'POST', body: JSON.stringify({ expiresIn: 300 }) }); return URL_ + '/storage/v1' + j.signedURL; },
+  async renewUp(file) {
+    const hid = await this.hotelId(); const safe = file.name.replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 80); const path = `${hid}/${crypto.randomUUID()}-${safe}`;
+    const send = () => fetch(`${URL_}/storage/v1/object/renewal-papers/${path}`, { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + this.tok.access_token, 'Content-Type': file.type || 'application/octet-stream' }, body: file });
+    let r = await send(); if (r.status === 401) { await this.refresh(); r = await send(); }
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.message || 'Upload failed'); }
+    return path;
+  },
+  async renewSigned(path) { const j = await this.req('/storage/v1/object/sign/renewal-papers/' + path, { method: 'POST', body: JSON.stringify({ expiresIn: 300 }) }); return URL_ + '/storage/v1' + j.signedURL; },
   async weather() { try { const r = await fetch(URL_ + '/functions/v1/weather', { headers: { apikey: KEY, Authorization: 'Bearer ' + this.tok.access_token } }); const j = await r.json(); return j.temp_f ?? null; } catch { return null; } },
   _hid: null,
   async hotelId() { if (!this._hid) this._hid = (await this.get('hotels?select=id&limit=1'))[0].id; return this._hid; },

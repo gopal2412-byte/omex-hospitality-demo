@@ -212,3 +212,9 @@ body.still .lvcol.in>*{animation:none}
 .lvcalm{font-size:clamp(32px,4vw,52px);line-height:1.1}
 .nar.living .lvcol:has(.lvcalm){justify-content:flex-start;padding-top:54vh}
 #pins.off{visibility:hidden!important}
+
+.rcsrc{list-style:none;margin:12px 0 0;padding:0;border-top:1px solid var(--line)}.rcsrc li{display:grid;grid-template-columns:104px 1fr;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px;color:var(--soft)}.rcsrc b{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:700;padding-top:2px}
+.rccostl{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:14px;font-size:14px;color:var(--soft)}.rccost{width:120px;min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card2);padding:0 12px;text-align:right;font-variant-numeric:tabular-nums;font-feature-settings:'tnum';font-size:16px}
+
+/* fit gate buttons: never clip the label on a phone */
+.foot .btn[data-fit]{white-space:normal;line-height:1.2;padding:6px 12px;text-align:center;min-width:0;font-size:15px}.foot:has(.btn[data-fit]){flex-wrap:wrap}.foot .btn[data-fit=agree]{flex:1 1 100%}
