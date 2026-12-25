@@ -41,5 +41,11 @@ export const P={
  fuel:'<path d="M3 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18M2 22h14M15 10h2a2 2 0 0 1 2 2v5a2 2 0 0 0 4 0V8l-3-3M7 7h4"/>',
  broom:'<path d="M19 3 11 11M8 13l3-2 2 2-2 3M7 14l-4 7h8l1-4"/>',
  thermo:'<path d="M14 14.8V4a2 2 0 0 0-4 0v10.8a4 4 0 1 0 4 0z"/>',
+ tv:'<rect x="2" y="5" width="20" height="13" rx="2"/><path d="M8 21h8M12 18v3"/>',
+ curtain:'<path d="M3 3h18M5 3v18M19 3v18M5 8c4 0 5 4 5 13M19 8c-4 0-5 4-5 13"/>',
+ fridge:'<rect x="5" y="2" width="14" height="20" rx="2"/><path d="M5 10h14M9 6v2M9 13v3"/>',
+ snow:'<path d="M12 2v20M3.3 7l17.4 10M3.3 17 20.7 7M9 4l3 2 3-2M9 20l3-2 3 2"/>',
+ micro:'<rect x="2" y="6" width="20" height="13" rx="2"/><rect x="5" y="9" width="10" height="7" rx="1"/><path d="M18 9v.01M18 13v.01"/>',
+ hair:'<path d="M5 20c0-8 3-14 7-14s3 6 7 6M8 20c0-5 2-9 4-9"/>',
  mic:'<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/>',
 };

@@ -218,3 +218,14 @@ body.still .lvcol.in>*{animation:none}
 
 /* fit gate buttons: never clip the label on a phone */
 .foot .btn[data-fit]{white-space:normal;line-height:1.2;padding:6px 12px;text-align:center;min-width:0;font-size:15px}.foot:has(.btn[data-fit]){flex-wrap:wrap}.foot .btn[data-fit=agree]{flex:1 1 100%}
+
+/* picture tiles (housekeeper): big icon over one or two words, two to a row */
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:14px}
+.tile{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:92px;padding:10px 8px;border:1px solid var(--line);border-radius:18px;background:var(--panel);color:var(--soft);font:inherit;font-size:16px;font-weight:700;line-height:1.15;text-align:center;text-wrap:balance}
+.tile svg{width:34px;height:34px}
+.tile.wide{grid-column:1/-1;flex-direction:row;min-height:72px;gap:14px;font-size:18px}
+.tile.safe{border-color:var(--red);color:var(--fg);background:#241416}.tile.safe svg{color:var(--red)}.tile.safe[aria-pressed=true]{background:var(--steel);color:var(--ink)}
+.tile[aria-pressed=true]{background:var(--steel);color:var(--ink);border-color:transparent;box-shadow:inset 0 1px 0 #fff}
+.tile .tk{position:absolute;top:8px;right:8px;display:inline-flex}.tile .tk svg{width:18px;height:18px}
+.tile small{display:block;font-size:12px;font-weight:600;opacity:.75;margin-top:2px}
+.wrap .tiles .tile{min-height:112px}.wrap .tile.wide{min-height:84px}
