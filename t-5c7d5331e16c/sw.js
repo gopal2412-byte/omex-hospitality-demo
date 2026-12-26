@@ -1,6 +1,6 @@
 // Keeps the app working with no signal. App files are cached; a new version is picked up on the next open.
-const CACHE = 'omex-pilot-v26';
-const FILES = ['./', 'index.html', 'app.css', 'app.js', 'store.js', 'cloud.js', 'hotelmap.js', 'hotel.js', 'living.js', 'vendors.js', 'assign.js', 'three.min.js', 'icons.js', 'logo.png', 'icon-192.png', 'manifest.webmanifest'];
+const CACHE = 'omex-pilot-v29';
+const FILES = ['./', 'index.html', 'app.css', 'app.js', 'store.js', 'cloud.js', 'hotelmap.js', 'hotel.js', 'living.js', 'vendors.js', 'assign.js', 'live.js', 'three.min.js', 'icons.js', 'logo.png', 'icon-192.png', 'manifest.webmanifest'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))); self.clients.claim(); });
 // Network first, so a new version shows as soon as there is signal; cache when offline.

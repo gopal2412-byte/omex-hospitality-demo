@@ -302,7 +302,7 @@ export class LocalStore {
     order.forEach(r => { const who = plan.by[r.no]; clock[who] = (clock[who] || startHour * 60) + ROOM_KIND[r.kind].min; plan.ready[r.no] = clock[who]; });
   }
   moveRoom(no, pid) { this.db.plan.by[no] = pid; this.readyTimes(); this.audit('room moved', `${no} to ${this.person(pid)?.name}`); this.save(); this.hook?.('rooms'); }
-  setRoomStatus(no, status) { const r = this.db.rooms.find(x => x.no === no); if (r) { r.status = status; this.save(); this.hook?.('roomstatus', { no, status }); } }
+  setRoomStatus(no, status) { const r = this.db.rooms.find(x => x.no === no); if (r) { const was = r.status; r.status = status; this.onRoom?.(r, was, status); this.save(); this.hook?.('roomstatus', { no, status }); } }
   setAttendance(pid, status) { (this.db.attendance ||= {})[pid] = status; this.hook?.('attend', { pid, status }); }
   roomsFor(pid) { const p = this.db.plan || {}; return Object.keys(p.by || {}).filter(no => p.by[no] === pid).map(no => ({ ...this.db.rooms.find(r => r.no === no), ready: p.ready[no] })).sort((a, b) => a.ready - b.ready); }
 

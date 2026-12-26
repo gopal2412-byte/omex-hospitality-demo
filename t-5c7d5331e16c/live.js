@@ -1,0 +1,273 @@
+// Shelby's first screen: every room as a small box by floor, then everyone on the clock.
+// Tap a room or a person and a panel opens beside the board (full screen on a phone).
+// Rooms come from the room board, people from their clock-ins. Facts about a person are plain counts, never a score.
+import { Cloud } from './cloud.js';
+let X = null; // { S, I, esc, T, L, me, header, render, toast, inCloud, rstat, setRs, canSee, canDo, decN, dueN, top, isDesk }
+export function liveInit(ctx) { X = ctx; bind(); setInterval(() => { if (atHome() && !document.hidden && Object.values(X.S.d.timers || {}).some(t => t.started_at && !t.finished_at)) again(); }, 20e3); }
+
+const ST = { ready: ['Ready', 'Listo'], cleaning: ['Cleaning', 'Limpiando'], check: ['To check', 'Por revisar'], dirty: ['Dirty', 'Sucio'], ooo: ['Out', 'Fuera'], unknown: ['Not known', 'No se sabe'] };
+const LONG = { ready: 'Ready', cleaning: 'Being cleaned', check: 'Waiting for a check', dirty: 'Dirty', ooo: 'Out of order', unknown: 'Not known right now' };
+const PRAISE = ['You are doing a great job. Thank you for taking care of the quality of the room along with that.', 'Está haciendo un gran trabajo. Gracias por cuidar también la calidad del cuarto.'];
+const QUICK = { help: ['Do you need help with this room?', '¿Necesita ayuda con este cuarto?'], more: ['Can you take one more room?', '¿Puede tomar un cuarto más?'], call: ['Please call me', 'Por favor llámeme'], desk: ['Please come to the front desk', 'Por favor venga a recepción'], praise: PRAISE };
+const QLABEL = { praise: 'Say thank you' };
+let filt = '', sel = null, msgOpen = false, draft = '', quick = '', busy = false, prev = {}, opened = 0;
+const facts = new Map(), urls = new Map();
+const atHome = () => /^(#m)?$/.test(location.hash);
+const first = (n) => String(n || '').split(' ')[0];
+const initials = (n) => String(n || '?').split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+const tz = () => X.S.d.hotel.tz || 'America/Chicago';
+const clock = (iso) => new Date(iso).toLocaleTimeString('en-US', { timeZone: tz(), hour: 'numeric', minute: '2-digit' });
+const mins = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
+const hm = (m) => { const h = Math.floor(m / 60) % 24; return `${h % 12 || 12}${m % 60 ? ':' + String(m % 60).padStart(2, '0') : ''} ${h < 12 ? 'AM' : 'PM'}`; };
+
+// ---------- who is here ----------
+function nowLocal() {
+  const g = new Intl.DateTimeFormat('en-US', { timeZone: tz(), hour: 'numeric', minute: 'numeric', hourCycle: 'h23', weekday: 'short' }).formatToParts(new Date()); const v = (k) => g.find(x => x.type === k).value;
+  return { m: +v('hour') * 60 + +v('minute'), d: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(v('weekday')) + 1 };
+}
+export function team() {
+  const S = X.S, live = new Map((S.d.live || []).map(r => [r.person_id, r])), n = nowLocal(), out = [];
+  S.d.people.filter(p => !p.owner && p.id !== X.me()?.id).forEach(p => {
+    const l = live.get(p.id), ps = l?.punches || [], last = ps[ps.length - 1]?.[0];
+    if (l && last && last !== 'out') {
+      let brk = 0, b = null; ps.forEach(([k, at]) => { if (k === 'break_start') b = +new Date(at); else if (k === 'break_end' && b) { brk += new Date(at) - b; b = null; } }); if (b) brk += Date.now() - b;
+      out.push({ p, st: last === 'break_start' ? 'brk' : 'on', in_at: l.in_at, since: ps[ps.length - 1][1], ms: Date.now() - new Date(l.in_at) - brk, photo: l.photo }); return;
+    }
+    const w = p.work || {}, late = l?.late ?? (w.from != null && w.to != null && w.from < w.to && (!(w.days || []).length || w.days.includes(n.d)) && n.m > w.from + 5 && n.m < w.to ? n.m - w.from : 0);
+    if (late && last !== 'out' && (S.d.attendance || {})[p.id] !== 'out') out.push({ p, st: 'late', late });
+  });
+  const rank = (x) => x.st === 'late' ? 9 : ({ 'Front office': 0, Housekeeping: 1, Maintenance: 2 })[S.role(x.p.roles[0])?.team] ?? 3;
+  return out.sort((a, b) => rank(a) - rank(b));
+}
+const roleName = (p) => X.S.role(p.roles[0])?.name_en || 'Team';
+const roomsOf = (id) => X.S.d.plan?.day === X.S.today() ? X.S.roomsFor(id).filter(r => r.no) : [];
+
+// ---------- time in a room ----------
+// Minutes since the housekeeper started, without breaks. Over the target reads as "may need help"; it never leads to a notice.
+export const pace = () => ({ co: 30, so: 15, praise: false, ...(X.S.d.hotel.profile?.pace || (X.inCloud() ? {} : { praise: true })) });
+const EARLY_SHOWN = 20 * 60e3;
+function timer(r, k) {
+  const t = (X.S.d.timers || {})[r.no]; if (!t?.started_at) return null; const who = X.S.person(t.person_id);
+  if (k === 'cleaning' && !t.finished_at) {
+    const a = +new Date(t.started_at), ps = (X.S.d.live || []).find(x => x.person_id === t.person_id)?.punches || []; let brk = 0, b = null;
+    ps.forEach(([kind, at]) => { const v = Math.max(a, +new Date(at)); if (kind === 'break_start') b = v; else if (b != null) { brk += v - b; b = null; } }); if (b != null) brk += Date.now() - b;
+    const min = Math.max(0, Math.round((Date.now() - a - brk) / 60e3)), tgt = t.target_min;
+    return { min, tgt, who, over: tgt && min > tgt ? min - tgt : 0, on: true };
+  }
+  if (k !== 'ready' || !t.finished_at) return null;
+  return { min: t.took_min, tgt: t.target_min, who, pace: t.pace, done: t.finished_at, early: t.pace === 'early' ? t.target_min - t.took_min : 0, fresh: Date.now() - new Date(t.finished_at) < EARLY_SHOWN, look: t.pace === 'check' && !t.checked_at };
+}
+const thanked = (no) => (X.S.d.msgs || []).some(m => m.quick === 'praise' && m.room === no && usDay(m.at) === X.S.today());
+const usDay = (iso) => new Date(iso).toLocaleDateString('en-US', { timeZone: tz(), month: '2-digit', day: '2-digit', year: 'numeric' });
+// On this device only (no shared database): the same rules the database applies.
+function localRoom(r, was, now) {
+  const S = X.S, ts = (S.db.timers ||= {}), t = ts[r.no], me = X.me(), cfg = pace(); if (was === now) return;
+  if (now === 'cleaning') {
+    if (was === 'ready' && t?.finished_at && Date.now() - new Date(t.finished_at) < 90e3) { ts[r.no] = { ...t, finished_at: null, took_min: null, pace: null }; return; }
+    ts[r.no] = { no: r.no, person_id: S.isHk(me) ? me.id : S.db.plan?.by?.[r.no] || null, started_at: new Date().toISOString(), target_min: { co: cfg.co, so: cfg.so }[r.kind] || null }; return;
+  }
+  if (was !== 'cleaning' || !t?.started_at || t.finished_at) return;
+  if (now !== 'ready') { delete ts[r.no]; return; }
+  const m = timer(r, 'cleaning').min, g = t.target_min; Object.assign(t, { finished_at: new Date().toISOString(), took_min: m, pace: !g ? null : m * 2 < g ? 'check' : m <= g - 2 ? 'early' : m > g ? 'over' : 'ok' });
+  const own = S.db.people.find(p => p.owner || /managing partner|owner/i.test(p.roles.map(x => S.role(x)?.name_en).join())) || S.db.people[0], ms = (S.db.msgs ||= []);
+  const today = ms.filter(x => x.to === t.person_id && x.quick === 'praise' && x.room && usDay(x.at) === S.today());
+  if (t.pace === 'early' && cfg.praise && t.person_id && t.person_id === me?.id && today.length < 3 && !today.some(x => x.room === r.no)) ms.unshift({ id: 'm' + Date.now(), from: own.id, to: t.person_id, body: S.person(t.person_id).lang === 'es' ? cfg.es || PRAISE[1] : cfg.en || PRAISE[0], quick: 'praise', room: r.no, took: m, target: g, at: new Date().toISOString(), read_at: null });
+}
+// Shelby's two targets, the switch and the wording.
+export function paceForm() {
+  const { S, esc } = X, c = pace(); if (!X.inCloud()) S.onRoom = localRoom;
+  return `<h2 id="pace">Room times and thank-you</h2><form id="paceForm" class="card"><div class="grid2"><div><label class="f" style="margin-top:0">Checkout, minutes</label><input class="inp" name="co" type="number" min="5" max="180" required value="${c.co}"></div><div><label class="f" style="margin-top:0">Stayover, minutes</label><input class="inp" name="so" type="number" min="5" max="180" required value="${c.so}"></div></div>
+  <label class="row" style="margin-top:16px;cursor:pointer"><div class="tx"><b>Send my thank-you by itself</b><span>When a room is done at least 2 minutes early. Up to 3 a day for each person. Not for a room done in under half the time.</span></div><input type="checkbox" name="praise" ${c.praise ? 'checked' : ''} style="width:24px;height:24px"></label>
+  <label class="f">Your words in English</label><textarea class="inp" name="en" maxlength="300" style="height:88px;padding:12px">${esc(c.en || PRAISE[0])}</textarea><label class="f">Your words in Spanish</label><textarea class="inp" name="es" maxlength="300" style="height:88px;padding:12px">${esc(c.es || PRAISE[1])}</textarea><div class="foot"><button class="btn pri" type="submit">Save</button></div></form>`;
+}
+export async function paceSave(form) {
+  const fd = new FormData(form), S = X.S, p = { co: +fd.get('co'), so: +fd.get('so'), praise: !!fd.get('praise'), en: fd.get('en').trim(), es: fd.get('es').trim() };
+  const profile = { ...(S.d.hotel.profile || {}), pace: p };
+  try { if (X.inCloud()) { await Cloud.req('/rest/v1/hotels?id=eq.' + await Cloud.hotelId(), { method: 'PATCH', body: JSON.stringify({ profile }) }); await Cloud.pull(S); } else { S.db.hotel.profile = profile; S.save(); } X.toast('Saved'); } catch (x) { X.toast(x.message); }
+  X.render();
+}
+// The thank-you fills the housekeeper's screen once, with their room and time, until they tap it.
+let cheered = new Set();
+export function cheer(route) {
+  if (['finish', 'task', 'check', 'clip'].includes(route) || document.querySelector('#sosov')) return '';
+  const { S, I, esc, T } = X, id = X.me()?.id, m = (S.d.msgs || []).find(x => x.to === id && x.quick === 'praise' && !x.read_at); if (!m || S.d.mySos) return '';
+  const from = first(S.person(m.from)?.name) || T('Your manager', 'Su gerente'), again1 = cheered.has(m.id); cheered.add(m.id);
+  return `<div class="lbcheer${again1 ? ' seen' : ''}" role="dialog" aria-modal="true" aria-label="${T('Thank you', 'Gracias')}">${Array.from({ length: 28 }, (_, i) => `<i style="--x:${Math.round(Math.cos(i * 2.4) * (90 + i * 9))}px;--y:${Math.round(Math.sin(i * 2.4) * (110 + i * 10))}px;--r:${i * 47}deg;--d:${i % 5 * 40}ms"></i>`).join('')}<button class="sos" data-act="sos" aria-label="SOS">SOS</button><div><span class="lbstar">${I('heart')}</span><p class="lbfrom">${esc(from)} ${T('says thank you', 'le da las gracias')}</p>
+  ${m.room ? `<h1>${T('Room', 'Cuarto')} ${esc(m.room)}</h1><p class="lbtook"><b>${m.took}</b> ${T('of', 'de')} ${m.target} min<span>${m.target - m.took} min ${T('early', 'antes')}</span></p>` : `<h1>${T('Great work', 'Gran trabajo')}</h1>`}
+  <p class="lbsay">${esc(m.body)}</p><button class="btn pri big" data-lbread="${esc(m.id)}">${I('heart')}${T('Thank you', 'Gracias')}</button></div></div>`;
+}
+
+// ---------- pictures ----------
+// The clock-in photo when there is one, else initials. The drawn faces are for the made-up sample team on this device only.
+const FACE = { Carlos: [0, 1], Maria: [2, 1], Ana: [1, 1], Grace: [3, 0], Joy: [2, 2], Luis: [0, 1], Alex: [1, 0] };
+function face(name) {
+  const [h, k] = FACE[name], s = ['#D9C3B0', '#B98F70', '#8A5F45'][k], c = ['#1B1D21', '#2B211B', '#14161A', '#3A2A20'][h];
+  const back = ['', `<path d="M27 46c0-22 46-22 46 0v26H27z" fill="${c}"/>`, `<circle cx="50" cy="19" r="10" fill="${c}"/>`, `<path d="M29 44c0-20 42-20 42 0v14H29z" fill="${c}"/>`][h];
+  return `<svg viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" fill="#59616B"/>${back}<path d="M14 104c0-24 16-32 36-32s36 8 36 32z" fill="#20242A"/><path d="M42 58h16v14c0 9-16 9-16 0z" fill="${s}"/><ellipse cx="50" cy="45" rx="17" ry="20" fill="${s}"/><path d="M32 44c-2-27 38-27 36 0-3-10-10-13-18-13s-15 3-18 13z" fill="${c}"/><g fill="#1a1512"><circle cx="43.500" cy="46" r="1.900"/><circle cx="56.500" cy="46" r="1.900"/></g><path d="M44 55c3 3.500 9 3.500 12 0" stroke="#1a1512" stroke-width="1.800" fill="none" stroke-linecap="round"/></svg>`;
+}
+const pic = (t) => `<span class="lbf">${t.photo && urls.get(t.photo)?.u ? `<img src="${X.esc(urls.get(t.photo).u)}" alt="">` : !X.inCloud() && FACE[t.p.name] ? face(t.p.name) : `<b>${X.esc(initials(t.p.name))}</b>`}</span>`;
+async function signPics(list) {
+  const need = list.map(t => t.photo).filter(k => k && !((urls.get(k)?.till || 0) > Date.now())); if (!need.length) return;
+  need.forEach(k => urls.set(k, { ...urls.get(k), till: Date.now() + 60e3 })); // one ask at a time; a failed one is asked again in a minute
+  try { const m = await Cloud.clockPics(need); need.forEach(k => { if (m[k]) urls.set(k, { u: m[k], till: Date.now() + 50 * 60e3 }); }); if (atHome()) again(); } catch { /* initials stay */ }
+}
+// Redraw unless someone is typing.
+const again = () => { if (!/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '')) X.render(); };
+
+// ---------- the screen ----------
+export function vLive() {
+  const { S, I, esc, T, L } = X, es = L() === 'es' ? 1 : 0, rooms = S.d.rooms, st = Object.fromEntries(rooms.map(r => [r.no, X.rstat(r)])), tm = team();
+  if (X.inCloud()) signPics(tm);
+  const by = S.d.plan?.day === S.today() ? S.d.plan.by || {} : {}, name = (no) => first(S.person(by[no])?.name);
+  const n = (k) => rooms.filter(r => st[r.no] === k).length;
+  const tr = Object.fromEntries(rooms.map(r => [r.no, timer(r, st[r.no])])), stat = { ...st }; rooms.forEach(r => { if (tr[r.no]?.look) st[r.no] = 'check'; });
+  if (sel?.p && !S.person(sel.p)) sel = null;
+  const mine = sel?.p ? new Set(roomsOf(sel.p).map(r => r.no)) : null;
+  const lit = sel?.r ? (r) => r.no === sel.r : mine?.size ? (r) => mine.has(r.no) : filt ? (r) => st[r.no] === filt : null;
+  const pop = Object.keys(prev).length ? new Set(rooms.filter(r => st[r.no] === 'ready' && prev[r.no] && prev[r.no] !== 'ready').map(r => r.no)) : new Set(); prev = st;
+  const box = (r, i, f) => { const k = st[r.no], t = tr[r.no], hot = k === 'cleaning' && t?.over ? ' over' : k === 'ready' && t?.early && t.fresh ? ' early' : '', sub = hot === ' over' ? `+${t.over}` : hot ? `−${t.early}` : k === 'cleaning' && t?.tgt ? `${t.min}/${t.tgt}` : k === 'cleaning' && t ? `${t.min} min` : k === 'dirty' || k === 'cleaning' ? name(r.no) : k === 'check' ? ST.check[es] : k === 'ooo' ? ST.ooo[es] : '';
+    return `<button class="lbr ${k}${hot}${lit?.(r) ? ' lit' : ''}${pop.has(r.no) ? ' pop' : ''}" data-lbr="${esc(r.no)}" aria-label="${T('Room', 'Cuarto')} ${esc(r.no)}, ${esc(LONG[k])}${sub && k !== 'ooo' ? ', ' + esc(name(r.no) || '') : ''}${t?.over ? `, ${t.over} minutes over, may need help` : hot ? `, done ${t.early} minutes early` : ''}" style="animation-delay:${f * 90 + i * 12}ms"><b>${esc(r.no)}</b>${sub ? `<small>${esc(sub)}${hot ? '<u> min</u>' : ''}</small>` : ''}${k === 'cleaning' && t?.tgt ? `<i style="width:${Math.min(100, t.min / t.tgt * 100)}%"></i>` : ''}</button>`; };
+  const says = rooms.map(r => ({ r, t: tr[r.no] })).filter(x => x.t && (x.t.over || x.t.look || (x.t.early && x.t.fresh))).sort((a, b) => (b.t.over || 0) - (a.t.over || 0)).slice(0, 4);
+  const floors = [...new Set(rooms.map(r => r.floor))].sort((a, b) => b - a), on = tm.filter(t => t.st !== 'late').length, late = tm.length - on;
+  const keys = ['ready', 'cleaning', 'check', 'dirty', 'ooo', 'unknown'].filter(k => n(k) || !['check', 'unknown'].includes(k));
+  const d = X.decN(), due = X.dueN();
+  return `<div class="wrap lb${sel ? ' has' : ''}"><div class="lbm">${X.header({ areas: true })}${X.top()}
+  <div class="lbt"><div class="lbk">${keys.map(k => `<button class="${k}" data-lbk="${k}" aria-pressed="${filt === k}"><b>${n(k)}</b><span>${ST[k][es]}</span></button>`).join('')}</div>
+  <div class="lba"><button class="pill lbj" data-lbj>${I('users')}${on} ${T('working now', 'trabajando')}</button><a class="pill${d ? ' hot' : ''}" href="#m/decide">${I(d ? 'alert' : 'check')}${d ? `${d} ${T('to decide', 'por decidir')}` : T('Nothing to decide', 'Nada por decidir')}</a></div></div>
+  ${says.length ? `<div class="lbv">${says.map(({ r, t }) => `<button class="${t.over ? 'over' : t.look ? 'look' : 'early'}" data-lbr="${esc(r.no)}"><b>${esc(r.no)}</b><span>${esc(first(t.who?.name) || T('Nobody set', 'Sin asignar'))}, ${t.over ? `${t.min} ${T('of', 'de')} ${t.tgt} min. ${T('May need help', 'Puede necesitar ayuda')}` : t.look ? `${T('done in', 'listo en')} ${t.min} ${T('of', 'de')} ${t.tgt} min. ${T('Check it first', 'Revisar primero')}` : `${t.early} min ${T('early', 'antes')}${thanked(r.no) ? `. ${T('Thank-you sent', 'Gracias enviadas')}` : ''}`}</span></button>`).join('')}</div>` : ''}
+  <div class="lbb${lit ? ' dim' : ''}">${floors.map((f, j) => `<section><h2><span>${T('Floor', 'Piso')} </span>${f}</h2><div class="lbg">${rooms.filter(r => r.floor === f).map((r, i) => box(r, i, j)).join('')}</div></section>`).join('')}</div>
+  <h2 class="lbh" id="lbw">${T('Working now', 'Trabajando ahora')}<span>${on} ${T('on the clock', 'en turno')}${late ? `, ${late} ${T('not in yet', 'sin llegar')}` : ''}</span></h2>
+  ${tm.length ? `<div class="lbp${sel?.p ? ' sel' : ''}">${tm.map(t => `<button class="${t.st}${sel?.p === t.p.id ? ' me' : ''}" data-lbp="${esc(t.p.id)}">${pic(t)}<b>${esc(first(t.p.name))}</b><small>${t.st === 'late' ? T('Not in yet', 'Sin llegar') : t.st === 'brk' ? T('On a break', 'En descanso') : esc(roleName(t.p))}</small></button>`).join('')}</div>` : `<p class="sub">${T('Nobody is clocked in. People show here when they clock in on their phone.', 'Nadie ha marcado entrada. Las personas aparecen aquí al marcar entrada.')}</p>`}
+  <div class="lbn">${due ? `<a class="pill" href="#m/renew">${I('clock')}${due} ${T('due soon', 'por vencer')}</a>` : ''}<a class="pill" href="#m/team">${I('users')}${T('Everyone today', 'Todos hoy')}</a></div>
+  ${X.inCloud() ? '' : `<p class="note">Sample rooms, people and pictures.</p>`}</div>
+  ${sel ? `<aside class="lbs" aria-label="Details"><button class="iconbtn lbx" data-lbx aria-label="Close">${I('x')}</button>${sel.p ? person(tm) : room(st, by, tr[sel.r], stat)}</aside>` : ''}</div>`;
+}
+const row = (a, b) => `<div><dt>${a}</dt><dd>${b}</dd></div>`;
+function room(st, by, t, stat) {
+  const { S, I, esc } = X, no = sel.r, r = S.d.rooms.find(x => x.no === no), k = st[no], w = S.person(by[no]) || t?.who;
+  const why = (S.d.hold || []).find(i => String(i.room_no) === no)?.problem || (S.d.ooo || []).find(o => String(o.room_no) === no)?.reason || r.why || '';
+  return `<div class="lbwho"><div><h1>Room ${esc(no)}</h1><p>${LONG[k]}</p></div></div>${t ? `<div class="lbtm${t.over ? ' over' : t.early ? ' early' : ''}"><p><b>${t.min}</b> ${t.tgt ? `of ${t.tgt} ` : ''}min</p><div class="lbbar"><i style="width:${t.tgt ? Math.min(100, t.min / t.tgt * 100) : 0}%"></i></div><p>${t.on ? (t.over ? `${t.over} min over. ${esc(first(t.who?.name) || 'They')} may need help.` : t.tgt ? `${t.tgt - t.min} min left` : 'No target for this room') : t.look ? 'Done in under half the time. Look at the room before you praise it.' : t.early ? `${t.early} min early.${thanked(no) ? ' Your thank-you was sent.' : ''}` : t.pace === 'over' ? `${t.min - t.tgt} min over the target` : 'Done on time'}</p></div>` : ''}${t?.over && t.who && X.canDo('today') ? `<button class="btn pri lbw" data-lbhelp="${esc(t.who.id)}">${I('send')}Ask if ${esc(first(t.who.name))} needs help</button>` : ''}${t?.look && X.canDo('today') ? `<button class="btn pri lbw" data-lbok="${esc(no)}">${I('check')}I checked it, room is good</button>` : ''}${why ? `<p class="lbnow">${esc(why)}</p>` : ''}
+  <dl>${row('Floor', r.floor)}${w ? row('Housekeeper', esc(w.name)) : ''}</dl>
+  ${w ? `<button class="btn lbw" data-lbp="${esc(w.id)}">See ${esc(first(w.name))}</button>` : ''}
+  ${X.canDo('today') && k !== 'unknown' ? `<h2>Change it</h2><div class="lbq">${['ready', 'cleaning', 'dirty', 'ooo'].map(x => `<button class="chip" data-lbs="${esc(no)}|${x}" aria-pressed="${stat[no] === x}">${x === 'ooo' ? 'Out of order' : ST[x][0]}</button>`).join('')}</div>` : ''}`;
+}
+function person(tm) {
+  const { S, I, esc } = X, p = S.person(sel.p), t = tm.find(x => x.p.id === p.id) || { p, st: 'off' }, rs = roomsOf(p.id), st = (r) => X.rstat(S.d.rooms.find(x => x.no === r.no));
+  const done = rs.filter(r => ['ready', 'check'].includes(st(r))).length, cur = rs.find(r => st(r) === 'cleaning');
+  const now = t.st === 'late' ? `${mins(t.late * 60000)} late, not clocked in` : t.st === 'brk' ? `On a break since ${clock(t.since)}` : t.st === 'off' ? 'Not clocked in' : cur ? `Cleaning room ${cur.no}` : rs.length ? (done === rs.length ? 'All rooms done' : `Next: ${rs.length - done} rooms to clean`) : 'On the clock';
+  const c = (S.d.contacts || []).find(x => x.person_id === p.id) || {}, see = X.canSee('people'), f = loadFacts(p), w = p.work || {}, hk = S.isHk(p);
+  const none = see ? 'Not added yet' : 'Shelby has not shared this with you';
+  const going = !f ? 'Loading…' : f.err ? 'Could not load. Close and open again.' : hk ? `${f.cleaned} room${f.cleaned === 1 ? '' : 's'} cleaned, ${f.sentback} sent back, last 30 days` : f.fixed ? `${f.fixed} repair${f.fixed === 1 ? '' : 's'} closed, last 30 days` : f.note || 'Nothing recorded for this role yet';
+  const late = f && !f.err ? (f.ontime == null ? (f.shifts ? `${f.shifts} shifts in 30 days. Add working hours to see lateness.` : 'No shifts recorded yet') : `${f.ontime} of ${f.shifts} shift${f.shifts === 1 ? '' : 's'}, last 30 days`) : '';
+  const train = f && !f.err ? (!f.clips ? 'No clips for this role' : f.seen >= f.clips ? `All ${f.clips} clips watched` : `${f.seen} of ${f.clips} clips. Left: ${(f.left || []).map(esc).join(', ')}`) : '';
+  const sent = (S.d.msgs || []).filter(m => m.to === p.id && m.from === X.me().id).slice(0, 2);
+  const held = t.st === 'on' ? '' : t.st === 'brk' ? `${esc(first(p.name))} is on a break. A message arrives when the break ends.` : `${esc(first(p.name))} is off the clock. A message waits until clock-in.`;
+  const q = hk ? ['praise', 'help', 'more', 'call', 'desk'] : ['praise', 'call', 'desk'];
+  const tel = String(c.phone || '').replace(/[^\d+]/g, '');
+  return `<div class="lbwho ${t.st}">${pic(t)}<div><h1>${esc(p.name)}</h1><p>${esc(roleName(p))}</p>${t.in_at ? `<p>In at ${clock(t.in_at)}, ${mins(t.ms)}</p>` : ''}</div></div>
+  <div class="lbacts">${X.canDo('today') ? `<button class="btn pri" data-lbm aria-expanded="${msgOpen}">${I('send')}Message</button>` : ''}${tel ? `<a class="btn" href="tel:${esc(tel)}">${I('phone')}Call</a>` : ''}</div>
+  ${msgOpen ? `<div class="lbmsg"><div class="lbq">${q.map(k => `<button class="chip" data-lbq="${k}" aria-pressed="${quick === k}">${QLABEL[k] || QUICK[k][0]}</button>`).join('')}</div><textarea class="inp" id="lbtxt" maxlength="500" aria-label="Message to ${esc(first(p.name))}" placeholder="Message ${esc(first(p.name))}">${esc(draft)}</textarea><button class="btn pri lbw" data-lbsend ${busy ? 'disabled' : ''}>Send to ${esc(first(p.name))}</button><p>${held}${p.lang === 'es' ? ` ${esc(first(p.name))} uses Spanish. The ready-made messages arrive in Spanish; a typed one arrives as you write it.` : ''}</p></div>` : ''}
+  ${sent.map(m => `<p class="lbsent">${I(m.read_at ? 'check' : 'send')}<span>“${esc(m.body)}” ${m.read_at ? 'Read ' + clock(m.read_at) : 'Sent ' + clock(m.at) + ', not read yet'}</span></p>`).join('')}
+  <p class="lbnow">${now}</p>${rs.length ? `<div class="lbbar"><i style="width:${done / rs.length * 100}%"></i></div><p class="lbsub">${done} of ${rs.length} rooms done today</p>` : ''}
+  <dl>${row('How it’s going', going)}${late ? row('On time', late) : ''}${train ? row('Training', train) : ''}${row('Hours', w.from != null && w.to != null ? `${hm(w.from)} to ${hm(w.to)}` : 'Not set')}${row('Phone', esc(c.phone || none))}${row('Email', esc(c.email || none))}${row('Language', p.lang === 'es' ? 'Spanish' : 'English')}</dl>
+  ${X.canDo('people') ? `<a class="btn lbw" href="#m/person/${esc(p.id)}">Edit ${esc(first(p.name))}</a>` : ''}`;
+}
+function loadFacts(p) {
+  if (!X.inCloud()) return SAMPLE_FACTS[p.name] || { shifts: 0, ontime: null, clips: 0, cleaned: 0, sentback: 0 };
+  const h = facts.get(p.id); if (h && Date.now() - h.at < 60e3) return h.f;
+  facts.set(p.id, { at: Date.now(), f: h?.f || null });
+  Cloud.rpc('person_facts', { p_person: p.id }).then(f => facts.set(p.id, { at: Date.now(), f }), () => facts.set(p.id, { at: Date.now() - 50e3, f: { err: true } })).then(() => { if (sel?.p === p.id && atHome()) again(); });
+  return h?.f || null;
+}
+
+// ---------- the staff side: a message, and the clock-in picture ----------
+export function msgCard() {
+  const { S, I, esc, T, L } = X, id = X.me()?.id;
+  return (S.d.msgs || []).filter(m => m.to === id && !m.read_at && m.quick !== 'praise').slice(0, 3).map(m => `<div class="rosa lbin"><div class="who">${I('send')}${T('Message from', 'Mensaje de')} ${esc(first(S.person(m.from)?.name) || T('your manager', 'su gerente'))}</div><p>${esc(m.quick && QUICK[m.quick] ? QUICK[m.quick][L() === 'es' ? 1 : 0] : m.body)}</p><div class="foot"><button class="btn pri" data-lbread="${esc(m.id)}">${I('check')}${T('Got it', 'Entendido')}</button></div></div>`).join('');
+}
+let skipped = false, sending = false;
+export function photoAsk(punches) {
+  const last = (punches || []).filter(x => x.kind === 'in').sort((a, b) => new Date(b.at) - new Date(a.at))[0], { I, T } = X;
+  if (!last || last.photo_path || skipped || Date.now() - new Date(last.at) > 14 * 60e3) return '';
+  return `<div class="card lbin"><b>${T('Take your picture', 'Tómese una foto')}</b><p>${T('Your manager sees it while you are at work.', 'Su gerente la ve mientras usted trabaja.')}${X.S.d.hotel.name === 'Sample Hotel' ? ' ' + T('This is a test hotel, so other testers can see it too.', 'Este es un hotel de prueba: otras personas también pueden verla.') : ''}</p><div class="foot"><label class="btn pri">${I('camera')}${sending ? T('Sending…', 'Enviando…') : T('Take a picture', 'Tomar foto')}<input type="file" id="lbcam" accept="image/*" capture="user"></label><button class="btn" data-lbskip>${T('Not now', 'Ahora no')}</button></div></div>`;
+}
+// A small square JPEG, drawn again on this phone so no place or camera data goes with it.
+async function small(file) {
+  const u = URL.createObjectURL(file);
+  try { const im = new Image(); im.src = u; await im.decode(); const s = Math.min(im.naturalWidth, im.naturalHeight), c = document.createElement('canvas'); c.width = c.height = 480; c.getContext('2d').drawImage(im, (im.naturalWidth - s) / 2, (im.naturalHeight - s) / 2, s, s, 0, 0, 480, 480); return await new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error('Could not read the picture')), 'image/jpeg', .82)); }
+  finally { URL.revokeObjectURL(u); }
+}
+
+// ---------- taps ----------
+function open(s) { sel = s; filt = ''; msgOpen = false; draft = ''; quick = ''; opened = scrollY; X.render(); document.querySelector('.lbx')?.focus({ preventScroll: true }); }
+function close() { const y = opened; sel = null; msgOpen = false; draft = ''; X.render(); if (innerWidth < 901) scrollTo(0, y); }
+function bind() {
+  document.addEventListener('click', async (e) => {
+    const b = e.target.closest('button,a'); if (!b) return; const d = b.dataset, { S, T } = X;
+    if (d.lbk) { sel = null; filt = filt === d.lbk ? '' : d.lbk; X.render(); }
+    else if (d.lbp) open({ p: d.lbp });
+    else if (d.lbr) open({ r: d.lbr });
+    else if (d.lbhelp) { open({ p: d.lbhelp }); msgOpen = true; quick = 'help'; draft = QUICK.help[0]; X.render(); }
+    else if (d.lbok) { b.disabled = true; try { if (X.inCloud()) { await Cloud.rpc('room_pace_checked', { p_no: d.lbok }); await Cloud.pull(S).catch(() => {}); } else { S.db.timers[d.lbok].checked_at = new Date().toISOString(); S.save(); } } catch (x) { X.toast(x.message); } X.render(); }
+    else if ('lbx' in d) close();
+    else if ('lbj' in d) document.getElementById('lbw')?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
+    else if (d.lbs) { const [no, k] = d.lbs.split('|'), r = S.d.rooms.find(x => x.no === no); if (X.rstat(r) !== k) { X.setRs(r, k); X.render(); } }
+    else if ('lbm' in d) { msgOpen = !msgOpen; X.render(); }
+    else if (d.lbq) { quick = d.lbq; draft = quick === 'praise' ? pace().en || PRAISE[0] : QUICK[quick][0]; X.render(); }
+    else if ('lbsend' in d) {
+      const to = sel?.p; let body = draft.trim(); if (!to || busy) return; if (!body) { X.toast('Write the message first'); return; } busy = true; b.disabled = true;
+      const k = quick === 'praise' ? quick : quick && QUICK[quick][0] === body ? quick : null; if (k === 'praise' && body === (pace().en || PRAISE[0]) && S.person(to).lang === 'es') body = pace().es || PRAISE[1];
+      try {
+        let when = 'now';
+        if (X.inCloud()) { when = await Cloud.rpc('send_staff_message', { p_to: to, p_body: body, p_quick: k }); await Cloud.pull(S).catch(() => {}); }
+        else { (S.db.msgs ||= []).unshift({ id: 'm' + Date.now(), from: X.me().id, to, body, quick: k, at: new Date().toISOString(), read_at: null }); S.save(); }
+        draft = ''; quick = ''; msgOpen = false; X.toast(when === 'now' ? 'Sent' : 'Saved. It arrives when they are back on the clock.');
+      } catch (x) { X.toast(x.message); }
+      busy = false; X.render();
+    }
+    else if (d.lbread) { b.disabled = true; try { if (X.inCloud()) { await Cloud.rpc('read_staff_message', { p_id: d.lbread }); await Cloud.pull(S).catch(() => {}); } else { const m = S.db.msgs.find(x => x.id === d.lbread); if (m) m.read_at = new Date().toISOString(); S.save(); } } catch (x) { X.toast(x.message); } X.render(); }
+    else if ('lbskip' in d) { skipped = true; X.render(); }
+  });
+  document.addEventListener('input', (e) => { if (e.target.id === 'lbtxt') draft = e.target.value; });
+  document.addEventListener('change', async (e) => {
+    if (e.target.id !== 'lbcam') return; const f = e.target.files?.[0]; if (!f || sending) return; sending = true; X.render();
+    try { await Cloud.clockPhoto(await small(f)); await Cloud.pull(X.S); X.toast(X.T('Thank you. Have a good shift.', 'Gracias. Buen turno.')); } catch (x) { X.toast(x.message || X.T('Could not send the picture', 'No se pudo enviar la foto')); }
+    sending = false; X.render();
+  });
+  document.addEventListener('submit', (e) => { if (e.target.id !== 'paceForm') return; e.preventDefault(); e.stopPropagation(); paceSave(e.target); }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && sel && atHome()) close(); });
+  addEventListener('hashchange', () => { if (!atHome()) { sel = null; filt = ''; msgOpen = false; draft = ''; } });
+}
+
+// ---------- the made-up team on this device (never in a real hotel) ----------
+const SAMPLE_FACTS = {
+  Carlos: { shifts: 22, ontime: 21, clips: 4, seen: 4, note: '1 guest complaint, last 30 days' }, Alex: { shifts: 21, ontime: 17, clips: 4, seen: 4, note: 'No guest complaints, last 30 days' },
+  Maria: { shifts: 22, ontime: 22, clips: 6, seen: 6, cleaned: 281, sentback: 1 }, Ana: { shifts: 22, ontime: 18, clips: 6, seen: 5, left: ['Hair on the sheets'], cleaned: 254, sentback: 3 },
+  Grace: { shifts: 22, ontime: 22, clips: 6, seen: 6, cleaned: 296, sentback: 0 }, Joy: { shifts: 21, ontime: 20, clips: 6, seen: 4, left: ['Water kettle', 'Microwave'], cleaned: 233, sentback: 2 },
+  Luis: { shifts: 22, ontime: 20, clips: 5, seen: 5, fixed: 31 },
+};
+export function sampleDay(S) {
+  if (S.db.hotel.name === 'Pilot hotel') S.onRoom = localRoom;
+  const day = S.today(); if (S.db.liveDay === day || S.db.hotel.name !== 'Pilot hotel') return;
+  const by = (n) => S.db.people.find(p => p.name === n); if (!['Maria', 'Carlos', 'Luis', 'Alex'].every(by) || !S.role('r_hk')) return;
+  S.db.liveDay = day;
+  if (!S.db.sampleTeam) { S.db.sampleTeam = true; ['Ana', 'Grace', 'Joy'].forEach((n, i) => { if (!by(n)) S.db.people.push({ id: 'smpp' + i, name: n, lang: 'en', roles: ['r_hk'], pin: '1234' }); });
+    S.db.contacts = ['Carlos', 'Maria', 'Ana', 'Grace', 'Joy', 'Luis', 'Alex'].map((n, i) => ({ person_id: by(n).id, phone: `(210) 555-01${20 + i}`, email: n.toLowerCase() + '@example.com' })); }
+  const ago = (m) => new Date(Date.now() - m * 60e3).toISOString(), on = (n, m) => by(n) && { person_id: by(n).id, in_at: ago(m), punches: [['in', ago(m)]] };
+  S.db.live = [on('Carlos', 288), on('Maria', 280), on('Ana', 272), on('Grace', 284), on('Joy', 278), on('Luis', 222), { person_id: by('Alex').id, late: 42, punches: [] }].filter(Boolean);
+  const joy = S.db.live.find(x => x.person_id === by('Joy')?.id); if (joy) joy.punches.push(['break_start', ago(7)]);
+  if (S.db.plan?.day === day) { S.save(); return; } // rooms already planned today: leave them
+  const plan = { day, by: {}, ready: {} }, set = (n, floor, from, count, clean) => { if (!by(n)) return; S.db.rooms.filter(r => r.floor === floor && +r.no >= from && r.no !== '304').slice(0, count).forEach((r, i) => { r.kind = i % 3 === 1 ? 'so' : 'co'; r.status = i < 5 ? 'ready' : i === 5 && clean ? 'cleaning' : 'dirty'; plan.by[r.no] = by(n).id; }); };
+  S.db.rooms.forEach(r => { r.kind = 'vc'; r.status = 'ready'; delete r.why; });
+  set('Maria', 2, 201, 14, true); set('Ana', 3, 301, 13, true); set('Grace', 4, 401, 14, true); set('Joy', 1, 110, 12, false);
+  [['304', 'Smoke alarm not working'], ['227', 'Shower leak, waiting for a part'], ['418', 'A/C fan is loud, repair booked']].forEach(([no, why]) => { const r = S.db.rooms.find(x => x.no === no); if (r) { r.kind = r.status = 'ooo'; r.why = why; } });
+  S.db.plan = plan; S.readyTimes();
+  // Rooms in progress: Ana is 7 minutes over, Grace just finished one 5 minutes early and got Shelby's thank-you.
+  S.db.timers = {}; const work = { Maria: 12, Ana: 37, Grace: 9 }, shelby = S.db.people.find(p => /shelby/i.test(p.name)) || S.db.people[0];
+  S.db.msgs = (S.db.msgs || []).filter(m => !m.sample);
+  Object.entries(work).forEach(([n, m]) => { const p = by(n), r = p && S.db.rooms.find(x => plan.by[x.no] === p.id && x.status === 'cleaning'); if (r) { r.kind = 'co'; S.db.timers[r.no] = { no: r.no, person_id: p.id, started_at: ago(m), target_min: 30 }; } });
+  [['Grace', 4], ['Maria', 2]].forEach(([n, m], i) => { const p = by(n), r = p && S.db.rooms.filter(x => plan.by[x.no] === p.id && x.status === 'ready' && x.kind === 'co').pop(); if (!r) return; const took = [25, 24][i];
+    S.db.timers[r.no] = { no: r.no, person_id: p.id, started_at: ago(took + m), finished_at: ago(m), took_min: took, target_min: 30, pace: 'early' };
+    S.db.msgs.unshift({ id: 'ms' + day + i, sample: true, from: shelby.id, to: p.id, body: PRAISE[p.lang === 'es' ? 1 : 0], quick: 'praise', room: r.no, took, target: 30, at: ago(m), read_at: i ? null : ago(m - 1) }); });
+  S.save();
+}
