@@ -313,3 +313,26 @@ body.still .lbr.will{animation:lbwill .35s}@keyframes lbwill{from{transform:scal
 .lbring em{position:absolute;left:50%;bottom:-6px;transform:translateX(-50%);font-style:normal;font-size:12px;font-weight:700;line-height:1;padding:4px 7px;border-radius:99px;background:#F1F3F6;color:var(--ink);font-variant-numeric:tabular-nums}.lbring em.over{background:#E5484D;color:#fff}.lb.has .lbp .lbring .lbf{width:56px;height:56px}
 @media(prefers-reduced-motion:reduce){.lbr.will,body.still .lbr.will,.lbr.flip,body.still .lbr.flip,.lbdock{animation:none}}
 @media(max-width:600px){.lbahb .chip:not(.ci){display:none}}
+
+/* the room boxes in 3D: a front, a lit top and a shaded side, drawn in plain CSS so an old phone stays smooth.
+   Numbers stay flat and straight. The more ready a room is, the taller its box: dirty lies low, ready stands up. */
+.lbg{--u:1px;gap:13px 12px;padding:9px 9px 0 0}.lbb.big .lbg,.lb.has .lbb.big .lbg{gap:14px 13px}.lb.has .lbg{gap:12px 10px}
+.lbr{--d:calc(4*var(--u));--tp:#3B434E;--sd:#0E1013;overflow:visible;border-radius:2px;transition:opacity .25s,transform .18s}
+.lbr:after,.lbghost:after{content:"";position:absolute;inset:calc(-1*var(--d)) calc(-1*var(--d)) 0 0;pointer-events:none;
+clip-path:polygon(0 var(--d),var(--d) 0,100% 0,100% calc(100% - var(--d)),calc(100% - var(--d)) 100%,calc(100% - var(--d)) var(--d));
+background:linear-gradient(to bottom right,var(--tp) 50%,var(--sd) 50.5%) 100% 0/var(--d) var(--d) no-repeat,linear-gradient(var(--sd),var(--sd)) 100% 100%/var(--d) calc(100% - var(--d)) no-repeat,var(--tp)}
+.lbr.ready{--d:calc(9*var(--u));--tp:#fff;--sd:#6F767F}
+.lbr.dirty{background:#1C2026}
+.lbr.cleaning,.lbr.check{--d:calc(7*var(--u));--tp:#E8EBEF;--sd:#878E97;background:#2A3038;box-shadow:none}.lbr.check{--tp:#A9B0B9;--sd:#59616B}
+.lbr.ooo{--d:calc(4*var(--u));--tp:#7C3439;--sd:#3B1417;box-shadow:none;background:#2A1518}
+.lbr.unknown:after{display:none}
+.lbr.over{background:#A3262C;--d:calc(11*var(--u));--tp:#FF9A9D;--sd:#64131A;box-shadow:none}
+.lbr.early{--d:calc(9*var(--u));--tp:#7FE0B4;--sd:#1F7A54;background:#165A3F;box-shadow:none}
+.lbr.will{background:#CFEBDD;--d:calc(9*var(--u));--tp:#fff;--sd:#46C08A;box-shadow:none}.lbr.will:after{display:block}
+.lbr.cleaning:before{transform:none;background-size:300% 100%;background-repeat:no-repeat;animation:lbshine 2.6s linear infinite}@keyframes lbshine{from{background-position:150% 0}to{background-position:-50% 0}}
+.lbr>i{height:5px}
+@media(hover:hover){.lbr:hover{transform:translate(2px,-3px)}}.lbr:active{transform:translate(calc(var(--d)*.5),calc(var(--d)*-.5)) scale(.97)}
+.lbghost{--d:12px;--tp:#fff;--sd:#6F767F;border-radius:2px}
+@media(max-width:900px){.lbg{--u:.8px}}
+@media(max-width:600px){.lbg,.lb.has .lbg{--u:.75px;gap:12px 10px;padding:7px 7px 0 0}.lbb.big .lbg,.lb.has .lbb.big .lbg{--u:.9px;gap:14px 12px;padding:8px 8px 0 0}}
+@media(prefers-reduced-motion:reduce){.lbr.cleaning:before{animation:none;display:none}.lbr:hover,.lbr:active{transform:none}}
