@@ -3,14 +3,17 @@
 // Rooms come from the room board, people from their clock-ins. Facts about a person are plain counts, never a score.
 import { Cloud } from './cloud.js';
 let X = null; // { S, I, esc, T, L, me, header, render, toast, inCloud, rstat, setRs, canSee, canDo, decN, dueN, top, isDesk }
-export function liveInit(ctx) { X = ctx; bind(); setInterval(() => { if (atHome() && !document.hidden && Object.values(X.S.d.timers || {}).some(t => t.started_at && !t.finished_at)) again(); }, 20e3); }
+export function liveInit(ctx) { X = ctx; bind(); setInterval(() => { if (document.hidden || !X.me()) return; const was = eta; if (/^(#m|#s|#s\/eta)?$/.test(location.hash)) etaRefresh(); if (eta !== was && /^#s/.test(location.hash)) again(); }, 15e3); setInterval(() => { if (atHome() && !document.hidden && Object.values(X.S.d.timers || {}).some(t => t.started_at && !t.finished_at)) again(); }, 20e3); }
 
 const ST = { ready: ['Ready', 'Listo'], cleaning: ['Cleaning', 'Limpiando'], check: ['To check', 'Por revisar'], dirty: ['Dirty', 'Sucio'], ooo: ['Out', 'Fuera'], unknown: ['Not known', 'No se sabe'] };
 const LONG = { ready: 'Ready', cleaning: 'Being cleaned', check: 'Waiting for a check', dirty: 'Dirty', ooo: 'Out of order', unknown: 'Not known right now' };
 const PRAISE = ['You are doing a great job. Thank you for taking care of the quality of the room along with that.', 'Está haciendo un gran trabajo. Gracias por cuidar también la calidad del cuarto.'];
 const QUICK = { help: ['Do you need help with this room?', '¿Necesita ayuda con este cuarto?'], more: ['Can you take one more room?', '¿Puede tomar un cuarto más?'], call: ['Please call me', 'Por favor llámeme'], desk: ['Please come to the front desk', 'Por favor venga a recepción'], praise: PRAISE };
 const QLABEL = { praise: 'Say thank you' };
-let filt = '', sel = null, msgOpen = false, draft = '', quick = '', busy = false, prev = {}, opened = 0;
+// The switch above the rooms. It opens on the rooms still to get ready; it never hides a room that is over time or out of order.
+const VIEW = { prep: ['Getting ready', 'En preparación'], ready: ['Available', 'Disponibles'], all: ['All rooms', 'Todos'] };
+const inPrep = (k) => k === 'dirty' || k === 'cleaning' || k === 'check';
+let view = 'prep', filt = '', sel = null, msgOpen = false, draft = '', quick = '', busy = false, prev = {}, opened = 0;
 const facts = new Map(), urls = new Map();
 const atHome = () => /^(#m)?$/.test(location.hash);
 const first = (n) => String(n || '').split(' ')[0];
@@ -73,15 +76,64 @@ function localRoom(r, was, now) {
   const today = ms.filter(x => x.to === t.person_id && x.quick === 'praise' && x.room && usDay(x.at) === S.today());
   if (t.pace === 'early' && cfg.praise && t.person_id && t.person_id === me?.id && today.length < 3 && !today.some(x => x.room === r.no)) ms.unshift({ id: 'm' + Date.now(), from: own.id, to: t.person_id, body: S.person(t.person_id).lang === 'es' ? cfg.es || PRAISE[1] : cfg.en || PRAISE[0], quick: 'praise', room: r.no, took: m, target: g, at: new Date().toISOString(), read_at: null });
 }
+// ---------- "ready by" times for the front desk ----------
+// Rosa works them out from the start time, the target, today's real speed and the check afterwards.
+// Asked again every 5 minutes, or at once when a room changes. No names or speeds of people: the desk gets rooms and times.
+let eta = null, etaAt = 0, etaSig = '', etaBusy = false, news = [];
+const EVERY = 5 * 60e3, up5 = (ms) => new Date(Math.ceil(ms / 3e5) * 3e5).toISOString();
+const promKey = () => `omex-eta-${X.S.d.hotel.name}-${X.S.today()}`;
+const getProm = () => { try { return JSON.parse(localStorage.getItem(promKey()) || '{}'); } catch { return {}; } };
+const setProm = (p) => { try { localStorage.setItem(promKey(), JSON.stringify(p)); } catch { /* full or private: only the "was" time is lost */ } };
+const etaUser = () => { const p = X.me(); return !!p && (X.isDesk(p) || X.canSee('today')); };
+function localEta() {
+  const S = X.S, cfg = pace(), chk = cfg.check ?? 5, ts = Object.values(S.db.timers || {}).filter(t => t.took_min != null && t.target_min && (t.pace !== 'check' || t.checked_at));
+  const f = (l, min) => l.length >= min ? Math.min(1.5, Math.max(.7, l.reduce((s, t) => s + t.took_min / t.target_min, 0) / l.length)) : null, hf = f(ts, 3) ?? 1, of = (id) => f(ts.filter(t => t.person_id === id), 2) ?? hf;
+  const out = [], free = {};
+  S.d.rooms.forEach(r => { const st = X.rstat(r), t = timer(r, st); if (t?.on) { const lft = Math.max((t.tgt || 20) * of(t.who?.id) - t.min, 5); if (t.who) free[t.who.id] = Math.max(free[t.who.id] || 0, lft); out.push({ no: r.no, kind: r.kind, state: 'cleaning', late: !!t.over, eta: up5(Date.now() + (lft + chk) * 6e4) }); } else if (t?.look) out.push({ no: r.no, kind: r.kind, state: 'check', eta: null }); });
+  team().filter(t => t.st !== 'late' && S.isHk(t.p)).forEach(({ p }) => { const r = S.roomsFor(p.id).find(x => X.rstat(x) === 'dirty' && cfg[x.kind]); if (r) out.push({ no: r.no, kind: r.kind, state: 'next', late: false, eta: up5(Date.now() + ((free[p.id] || 0) + cfg[r.kind] * of(p.id) + chk) * 6e4) }); });
+  return { at: new Date().toISOString(), check: chk, done: ts.length, diff: ts.length ? Math.round(ts.reduce((s, t) => s + t.took_min - t.target_min, 0) / ts.length) : null, rooms: out.sort((a, b) => (a.eta || '9').localeCompare(b.eta || '9') || a.no.localeCompare(b.no)) };
+}
+export function etaRefresh() {
+  if (etaBusy || !X.me() || !etaUser() || (X.inCloud() && !X.S.d.roomsLoaded)) return; const S = X.S, st = Object.fromEntries(S.d.rooms.map(r => [r.no, X.rstat(r)]));
+  const sig = X.me().id + S.today() + S.d.rooms.map(r => st[r.no][0] + (S.d.plan?.by?.[r.no] || '').slice(-3)).join(); if (eta && sig === etaSig && Date.now() - etaAt < EVERY) return;
+  const take = (next) => {
+    const prom = getProm(), was = eta?.rooms || [], now = Object.fromEntries(next.rooms.map(r => [r.no, r])), fresh = [];
+    was.filter(r => ['cleaning', 'next'].includes(r.state) && !now[r.no] && st[r.no] === 'ready').forEach(r => fresh.push({ no: r.no, k: 'ready' }));
+    next.rooms.forEach(r => { if (r.state !== 'cleaning' || !r.eta) return; const p = prom[r.no]; if (!p) prom[r.no] = { t: r.eta }; else { const slip = new Date(r.eta) - new Date(p.t) >= 10 * 6e4; r.was = slip ? p.t : null; if (slip && p.told !== r.eta) { p.told = r.eta; if (eta) fresh.push({ no: r.no, k: 'slip' }); } } });
+    Object.keys(prom).forEach(no => { if (!now[no]) delete prom[no]; }); setProm(prom);
+    news = [...fresh.map(x => ({ ...x, at: Date.now() })), ...news.filter(x => Date.now() - x.at < 15 * 6e4 && !fresh.some(y => y.no === x.no))].slice(0, 3); if (fresh.length && X.isDesk(X.me())) navigator.vibrate?.(120);
+    eta = next; etaAt = Date.now(); etaSig = sig;
+  };
+  if (!X.inCloud()) { take(localEta()); return; }
+  etaBusy = true; Cloud.rpc('rooms_ready_by').then(take, () => { etaAt = Date.now() - EVERY + 30e3; etaSig = sig; eta ||= { rooms: [], err: true }; }).then(() => { etaBusy = false; if (/^(#m|#s|#s\/eta)?$/.test(location.hash)) again(); });
+}
+const about = (iso) => clock(iso);
+const etaRow = (r, full) => { const { I, esc, T } = X; return `<div class="lber ${r.state}${r.was ? ' slip' : ''}"><b>${esc(r.no)}</b><span>${r.state === 'cleaning' ? (r.was ? `${T('Running late, was', 'Atrasado, era')} ${about(r.was)}` : r.late ? T('Taking a little longer', 'Tarda un poco más') : full ? kindOf(r) : T('Being cleaned', 'En limpieza')) : r.state === 'next' ? (full ? kindOf(r) : T('Next to clean', 'Sigue para limpiar')) : r.state === 'check' ? T('Wait, it needs a check', 'Espere, falta revisar') : T('Clean, waiting for the head housekeeper', 'Falta la revisión de la jefa')}</span><time>${r.eta ? about(r.eta) : '—'}</time></div>`; };
+const kindOf = (r) => r.kind === 'so' ? X.T('Stayover', 'Ocupado') : r.kind === 'co' ? X.T('Checkout', 'Salida') : X.T('Room', 'Cuarto');
+const etaNews = () => { const { I, esc, T } = X; return news.map(n => { const r = eta?.rooms.find(x => x.no === n.no); return `<div class="lbnews ${n.k}">${I(n.k === 'ready' ? 'check' : 'clock')}<b>${n.k === 'ready' ? `${T('Room', 'Cuarto')} ${esc(n.no)} ${T('is ready', 'está listo')}` : `${T('Room', 'Cuarto')} ${esc(n.no)} ${T('is now about', 'ahora será a las')} ${r?.eta ? about(r.eta) : ''}`}</b><button class="btn" data-lbnews="${esc(n.no)}">${T('Got it', 'Entendido')}</button></div>`; }).join(''); };
+const speed = () => { const { T } = X; return !eta || eta.diff == null || eta.done < 2 ? T('Times start from the usual cleaning time', 'Las horas usan el tiempo normal de limpieza') : Math.abs(eta.diff) < 2 ? T('Housekeeping is on time today', 'Limpieza va a tiempo hoy') : eta.diff < 0 ? T(`Housekeeping is about ${-eta.diff} min faster per room today`, `Limpieza va unos ${-eta.diff} min más rápido por cuarto`) : T(`Housekeeping is about ${eta.diff} min slower per room today`, `Limpieza va unos ${eta.diff} min más lento por cuarto`); };
+export function etaCard() {
+  const { I, T } = X; etaRefresh(); if (!eta) return ''; const l = eta.rooms.filter(r => r.eta).slice(0, 4);
+  return `<section class="lbeta"><h2>${I('clock')}${T('Rooms on the way', 'Cuartos en camino')}</h2>${etaNews()}<div class="card">${eta.err ? `<p>${T('Could not load the times. Trying again.', 'No se pudieron cargar las horas. Intentando otra vez.')}</p>` : l.length ? l.map((r) => etaRow(r)).join('') : `<p>${T('No room is being cleaned right now.', 'Ningún cuarto está en limpieza ahora.')}</p>`}<a class="btn" href="#s/eta">${T('See all', 'Ver todos')}${eta.rooms.length ? ` (${eta.rooms.length})` : ''}</a></div></section>`;
+}
+export function vEta() {
+  const { I, T } = X; etaRefresh(); const rs = eta?.rooms || [], part = (h, l) => l.length ? `<h2>${h}<span class="n">${l.length}</span></h2><div class="card">${l.map((r) => etaRow(r, true)).join('')}</div>` : '';
+  return `<div class="wrap narrow in lbeta">${X.header({ back: '#s' })}<h1>${T('Rooms on the way', 'Cuartos en camino')}</h1><p class="sub">${speed()}.${eta?.at ? ` ${T('Updated', 'Actualizado')} ${clock(eta.at)}.` : ''}</p>${etaNews()}
+  ${part(T('Being cleaned', 'En limpieza'), rs.filter(r => r.state === 'cleaning'))}${part(T('Next to clean', 'Siguen'), rs.filter(r => r.state === 'next'))}${part(T('Do not give yet', 'No entregar todavía'), rs.filter(r => ['check', 'hold'].includes(r.state)))}
+  ${eta && !rs.length ? `<p class="lbdone">${T('No room is being cleaned right now.', 'Ningún cuarto está en limpieza ahora.')}</p>` : ''}
+  <p class="note">${T(`Rosa updates this every 5 minutes. Each time includes ${eta?.check ?? 5} minutes for the check. Say “about” to the guest.`, `Rosa lo actualiza cada 5 minutos. Cada hora incluye ${eta?.check ?? 5} minutos para la revisión. Diga “más o menos” al huésped.`)}</p></div>`;
+}
+const etaOf = (no) => eta?.rooms.find(r => r.no === no && r.eta);
+
 // Shelby's two targets, the switch and the wording.
 export function paceForm() {
   const { S, esc } = X, c = pace(); if (!X.inCloud()) S.onRoom = localRoom;
-  return `<h2 id="pace">Room times and thank-you</h2><form id="paceForm" class="card"><div class="grid2"><div><label class="f" style="margin-top:0">Checkout, minutes</label><input class="inp" name="co" type="number" min="5" max="180" required value="${c.co}"></div><div><label class="f" style="margin-top:0">Stayover, minutes</label><input class="inp" name="so" type="number" min="5" max="180" required value="${c.so}"></div></div>
+  return `<h2 id="pace">Room times and thank-you</h2><form id="paceForm" class="card"><div class="grid2"><div><label class="f" style="margin-top:0">Checkout, minutes</label><input class="inp" name="co" type="number" min="5" max="180" required value="${c.co}"></div><div><label class="f" style="margin-top:0">Stayover, minutes</label><input class="inp" name="so" type="number" min="5" max="180" required value="${c.so}"></div></div><label class="f">Check after cleaning, minutes</label><input class="inp" name="check" type="number" min="0" max="60" required value="${c.check ?? 5}"><p class="note" style="margin:8px 0 0">Added to the “ready by” time the front desk sees.</p>
   <label class="row" style="margin-top:16px;cursor:pointer"><div class="tx"><b>Send my thank-you by itself</b><span>When a room is done at least 2 minutes early. Up to 3 a day for each person. Not for a room done in under half the time.</span></div><input type="checkbox" name="praise" ${c.praise ? 'checked' : ''} style="width:24px;height:24px"></label>
   <label class="f">Your words in English</label><textarea class="inp" name="en" maxlength="300" style="height:88px;padding:12px">${esc(c.en || PRAISE[0])}</textarea><label class="f">Your words in Spanish</label><textarea class="inp" name="es" maxlength="300" style="height:88px;padding:12px">${esc(c.es || PRAISE[1])}</textarea><div class="foot"><button class="btn pri" type="submit">Save</button></div></form>`;
 }
 export async function paceSave(form) {
-  const fd = new FormData(form), S = X.S, p = { co: +fd.get('co'), so: +fd.get('so'), praise: !!fd.get('praise'), en: fd.get('en').trim(), es: fd.get('es').trim() };
+  const fd = new FormData(form), S = X.S, p = { co: +fd.get('co'), so: +fd.get('so'), check: +fd.get('check'), praise: !!fd.get('praise'), en: fd.get('en').trim(), es: fd.get('es').trim() };
   const profile = { ...(S.d.hotel.profile || {}), pace: p };
   try { if (X.inCloud()) { await Cloud.req('/rest/v1/hotels?id=eq.' + await Cloud.hotelId(), { method: 'PATCH', body: JSON.stringify({ profile }) }); await Cloud.pull(S); } else { S.db.hotel.profile = profile; S.save(); } X.toast('Saved'); } catch (x) { X.toast(x.message); }
   X.render();
@@ -117,7 +169,7 @@ const again = () => { if (!/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.
 // ---------- the screen ----------
 export function vLive() {
   const { S, I, esc, T, L } = X, es = L() === 'es' ? 1 : 0, rooms = S.d.rooms, st = Object.fromEntries(rooms.map(r => [r.no, X.rstat(r)])), tm = team();
-  if (X.inCloud()) signPics(tm);
+  if (X.inCloud()) signPics(tm); etaRefresh();
   const by = S.d.plan?.day === S.today() ? S.d.plan.by || {} : {}, name = (no) => first(S.person(by[no])?.name);
   const n = (k) => rooms.filter(r => st[r.no] === k).length;
   const tr = Object.fromEntries(rooms.map(r => [r.no, timer(r, st[r.no])])), stat = { ...st }; rooms.forEach(r => { if (tr[r.no]?.look) st[r.no] = 'check'; });
@@ -128,14 +180,18 @@ export function vLive() {
   const box = (r, i, f) => { const k = st[r.no], t = tr[r.no], hot = k === 'cleaning' && t?.over ? ' over' : k === 'ready' && t?.early && t.fresh ? ' early' : '', sub = hot === ' over' ? `+${t.over}` : hot ? `−${t.early}` : k === 'cleaning' && t?.tgt ? `${t.min}/${t.tgt}` : k === 'cleaning' && t ? `${t.min} min` : k === 'dirty' || k === 'cleaning' ? name(r.no) : k === 'check' ? ST.check[es] : k === 'ooo' ? ST.ooo[es] : '';
     return `<button class="lbr ${k}${hot}${lit?.(r) ? ' lit' : ''}${pop.has(r.no) ? ' pop' : ''}" data-lbr="${esc(r.no)}" aria-label="${T('Room', 'Cuarto')} ${esc(r.no)}, ${esc(LONG[k])}${sub && k !== 'ooo' ? ', ' + esc(name(r.no) || '') : ''}${t?.over ? `, ${t.over} minutes over, may need help` : hot ? `, done ${t.early} minutes early` : ''}" style="animation-delay:${f * 90 + i * 12}ms"><b>${esc(r.no)}</b>${sub ? `<small>${esc(sub)}${hot ? '<u> min</u>' : ''}</small>` : ''}${k === 'cleaning' && t?.tgt ? `<i style="width:${Math.min(100, t.min / t.tgt * 100)}%"></i>` : ''}</button>`; };
   const says = rooms.map(r => ({ r, t: tr[r.no] })).filter(x => x.t && (x.t.over || x.t.look || (x.t.early && x.t.fresh))).sort((a, b) => (b.t.over || 0) - (a.t.over || 0)).slice(0, 4);
-  const floors = [...new Set(rooms.map(r => r.floor))].sort((a, b) => b - a), on = tm.filter(t => t.st !== 'late').length, late = tm.length - on;
-  const keys = ['ready', 'cleaning', 'check', 'dirty', 'ooo', 'unknown'].filter(k => n(k) || !['check', 'unknown'].includes(k));
+  const shown = (r) => { const k = st[r.no], t = tr[r.no]; return view === 'all' || k === 'ooo' || k === 'unknown' || !!t?.over || r.no === sel?.r || !!mine?.has(r.no) || (view === 'prep' ? inPrep(k) || !!(t?.early && t.fresh) || pop.has(r.no) : k === 'ready'); };
+  const seen = rooms.filter(shown), cnt = { prep: rooms.filter(r => inPrep(st[r.no])).length, ready: n('ready'), all: rooms.length };
+  const floors = [...new Set(seen.map(r => r.floor))].sort((a, b) => b - a), on = tm.filter(t => t.st !== 'late').length, late = tm.length - on;
+  const keys = (view === 'ready' ? ['ooo', 'unknown'] : ['cleaning', 'check', 'dirty', 'ooo', 'unknown']).filter(n);
   const d = X.decN(), due = X.dueN();
   return `<div class="wrap lb${sel ? ' has' : ''}"><div class="lbm">${X.header({ areas: true })}${X.top()}
-  <div class="lbt"><div class="lbk">${keys.map(k => `<button class="${k}" data-lbk="${k}" aria-pressed="${filt === k}"><b>${n(k)}</b><span>${ST[k][es]}</span></button>`).join('')}</div>
+  <div class="lbt"><div class="lbsw" role="group" aria-label="${T('Rooms to show', 'Cuartos a mostrar')}">${Object.keys(VIEW).map(v => `<button data-lbv="${v}" aria-pressed="${view === v}"><b>${cnt[v]}</b><span>${VIEW[v][es]}</span></button>`).join('')}</div>
   <div class="lba"><button class="pill lbj" data-lbj>${I('users')}${on} ${T('working now', 'trabajando')}</button><a class="pill${d ? ' hot' : ''}" href="#m/decide">${I(d ? 'alert' : 'check')}${d ? `${d} ${T('to decide', 'por decidir')}` : T('Nothing to decide', 'Nada por decidir')}</a></div></div>
   ${says.length ? `<div class="lbv">${says.map(({ r, t }) => `<button class="${t.over ? 'over' : t.look ? 'look' : 'early'}" data-lbr="${esc(r.no)}"><b>${esc(r.no)}</b><span>${esc(first(t.who?.name) || T('Nobody set', 'Sin asignar'))}, ${t.over ? `${t.min} ${T('of', 'de')} ${t.tgt} min. ${T('May need help', 'Puede necesitar ayuda')}` : t.look ? `${T('done in', 'listo en')} ${t.min} ${T('of', 'de')} ${t.tgt} min. ${T('Check it first', 'Revisar primero')}` : `${t.early} min ${T('early', 'antes')}${thanked(r.no) ? `. ${T('Thank-you sent', 'Gracias enviadas')}` : ''}`}</span></button>`).join('')}</div>` : ''}
-  <div class="lbb${lit ? ' dim' : ''}">${floors.map((f, j) => `<section><h2><span>${T('Floor', 'Piso')} </span>${f}</h2><div class="lbg">${rooms.filter(r => r.floor === f).map((r, i) => box(r, i, j)).join('')}</div></section>`).join('')}</div>
+  ${keys.length ? `<div class="lbk">${keys.map(k => `<button class="${k}" data-lbk="${k}" aria-pressed="${filt === k}"><b>${n(k)}</b> <span>${k === 'ooo' ? T('Out of order', 'Fuera de servicio') : ST[k][es]}</span></button>`).join('')}</div>` : ''}
+  ${view === 'prep' && !cnt.prep && !n('unknown') ? `<p class="lbdone">${I('check')}${T('Every room is ready.', 'Todos los cuartos están listos.')}</p>` : ''}
+  <div class="lbb${view === 'all' ? '' : ' big'}${lit ? ' dim' : ''}">${floors.map((f, j) => `<section><h2><span>${T('Floor', 'Piso')} </span>${f}</h2><div class="lbg">${seen.filter(r => r.floor === f).map((r, i) => box(r, i, j)).join('')}</div></section>`).join('')}</div>
   <h2 class="lbh" id="lbw">${T('Working now', 'Trabajando ahora')}<span>${on} ${T('on the clock', 'en turno')}${late ? `, ${late} ${T('not in yet', 'sin llegar')}` : ''}</span></h2>
   ${tm.length ? `<div class="lbp${sel?.p ? ' sel' : ''}">${tm.map(t => `<button class="${t.st}${sel?.p === t.p.id ? ' me' : ''}" data-lbp="${esc(t.p.id)}">${pic(t)}<b>${esc(first(t.p.name))}</b><small>${t.st === 'late' ? T('Not in yet', 'Sin llegar') : t.st === 'brk' ? T('On a break', 'En descanso') : esc(roleName(t.p))}</small></button>`).join('')}</div>` : `<p class="sub">${T('Nobody is clocked in. People show here when they clock in on their phone.', 'Nadie ha marcado entrada. Las personas aparecen aquí al marcar entrada.')}</p>`}
   <div class="lbn">${due ? `<a class="pill" href="#m/renew">${I('clock')}${due} ${T('due soon', 'por vencer')}</a>` : ''}<a class="pill" href="#m/team">${I('users')}${T('Everyone today', 'Todos hoy')}</a></div>
@@ -147,7 +203,7 @@ function room(st, by, t, stat) {
   const { S, I, esc } = X, no = sel.r, r = S.d.rooms.find(x => x.no === no), k = st[no], w = S.person(by[no]) || t?.who;
   const why = (S.d.hold || []).find(i => String(i.room_no) === no)?.problem || (S.d.ooo || []).find(o => String(o.room_no) === no)?.reason || r.why || '';
   return `<div class="lbwho"><div><h1>Room ${esc(no)}</h1><p>${LONG[k]}</p></div></div>${t ? `<div class="lbtm${t.over ? ' over' : t.early ? ' early' : ''}"><p><b>${t.min}</b> ${t.tgt ? `of ${t.tgt} ` : ''}min</p><div class="lbbar"><i style="width:${t.tgt ? Math.min(100, t.min / t.tgt * 100) : 0}%"></i></div><p>${t.on ? (t.over ? `${t.over} min over. ${esc(first(t.who?.name) || 'They')} may need help.` : t.tgt ? `${t.tgt - t.min} min left` : 'No target for this room') : t.look ? 'Done in under half the time. Look at the room before you praise it.' : t.early ? `${t.early} min early.${thanked(no) ? ' Your thank-you was sent.' : ''}` : t.pace === 'over' ? `${t.min - t.tgt} min over the target` : 'Done on time'}</p></div>` : ''}${t?.over && t.who && X.canDo('today') ? `<button class="btn pri lbw" data-lbhelp="${esc(t.who.id)}">${I('send')}Ask if ${esc(first(t.who.name))} needs help</button>` : ''}${t?.look && X.canDo('today') ? `<button class="btn pri lbw" data-lbok="${esc(no)}">${I('check')}I checked it, room is good</button>` : ''}${why ? `<p class="lbnow">${esc(why)}</p>` : ''}
-  <dl>${row('Floor', r.floor)}${w ? row('Housekeeper', esc(w.name)) : ''}</dl>
+  <dl>${etaOf(no) ? row('Ready by', `About ${clock(etaOf(no).eta)}`) : ''}${row('Floor', r.floor)}${w ? row('Housekeeper', esc(w.name)) : ''}</dl>
   ${w ? `<button class="btn lbw" data-lbp="${esc(w.id)}">See ${esc(first(w.name))}</button>` : ''}
   ${X.canDo('today') && k !== 'unknown' ? `<h2>Change it</h2><div class="lbq">${['ready', 'cleaning', 'dirty', 'ooo'].map(x => `<button class="chip" data-lbs="${esc(no)}|${x}" aria-pressed="${stat[no] === x}">${x === 'ooo' ? 'Out of order' : ST[x][0]}</button>`).join('')}</div>` : ''}`;
 }
@@ -204,7 +260,9 @@ function close() { const y = opened; sel = null; msgOpen = false; draft = ''; X.
 function bind() {
   document.addEventListener('click', async (e) => {
     const b = e.target.closest('button,a'); if (!b) return; const d = b.dataset, { S, T } = X;
-    if (d.lbk) { sel = null; filt = filt === d.lbk ? '' : d.lbk; X.render(); }
+    if (d.lbnews) { news = news.filter(n => n.no !== d.lbnews); X.render(); }
+    else if (d.lbv) { view = d.lbv; filt = ''; sel = null; document.body.classList.remove('still'); X.render(); }
+    else if (d.lbk) { sel = null; filt = filt === d.lbk ? '' : d.lbk; X.render(); }
     else if (d.lbp) open({ p: d.lbp });
     else if (d.lbr) open({ r: d.lbr });
     else if (d.lbhelp) { open({ p: d.lbhelp }); msgOpen = true; quick = 'help'; draft = QUICK.help[0]; X.render(); }
@@ -269,5 +327,6 @@ export function sampleDay(S) {
   [['Grace', 4], ['Maria', 2]].forEach(([n, m], i) => { const p = by(n), r = p && S.db.rooms.filter(x => plan.by[x.no] === p.id && x.status === 'ready' && x.kind === 'co').pop(); if (!r) return; const took = [25, 24][i];
     S.db.timers[r.no] = { no: r.no, person_id: p.id, started_at: ago(took + m), finished_at: ago(m), took_min: took, target_min: 30, pace: 'early' };
     S.db.msgs.unshift({ id: 'ms' + day + i, sample: true, from: shelby.id, to: p.id, body: PRAISE[p.lang === 'es' ? 1 : 0], quick: 'praise', room: r.no, took, target: 30, at: ago(m), read_at: i ? null : ago(m - 1) }); });
+  try { localStorage.setItem(`omex-eta-${S.db.hotel.name}-${day}`, JSON.stringify({ 307: { t: ago(5) } })); } catch { /* no sample slip */ }
   S.save();
 }

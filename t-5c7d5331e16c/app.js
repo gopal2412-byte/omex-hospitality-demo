@@ -9,7 +9,7 @@ document.title = APP_NAME;
 import * as Live from './living.js';
 import { vendorsInit, vVendors } from './vendors.js';
 import { assignInit, vAssign, assignRow, assignCard, assignSelect } from './assign.js';
-import { liveInit, vLive, msgCard, photoAsk, sampleDay, cheer, paceForm } from './live.js';
+import { liveInit, vLive, msgCard, photoAsk, sampleDay, cheer, paceForm, etaCard, vEta } from './live.js';
 let PIPD = null, pipTried = false; // PIP data is private: read from the database for the owner only, never shipped in the app files
 import { ROOMS as HR, roomOf } from './hotel.js';
 const $app = document.getElementById('app');
@@ -30,7 +30,7 @@ const me = () => sess.pid && S.person(sess.pid);
 const inCloud = () => !!S.cloud;
 assignInit({ get S() { return S; }, I, esc, header: (o) => header(o), render: () => render(), toast: (m) => toast(m), inCloud: () => inCloud(), todayIso: () => todayIso(), usDay: (d) => usDay(d) });
 vendorsInit({ I, esc, header: (o) => header(o), render: () => render(), people: () => ((S.d && S.d.people) || (S.db && S.db.people) || []).map(p => p.name).filter(Boolean) });
-liveInit({ S, I, esc, T: (a, b) => T(a, b), L: () => L(), me: () => me(), header: (o) => header(o), render: () => render(), toast: (m) => toast(m), inCloud: () => inCloud(), rstat: (r) => rstat(r), setRs: (r, k) => setRs(r, k), canSee: (a) => canSee(a), canDo: (a) => canDo(a), decN: () => decideItems().length, dueN: () => dueSoon().length,
+liveInit({ S, I, esc, T: (a, b) => T(a, b), L: () => L(), me: () => me(), header: (o) => header(o), render: () => render(), toast: (m) => toast(m), inCloud: () => inCloud(), rstat: (r) => rstat(r), setRs: (r, k) => setRs(r, k), canSee: (a) => canSee(a), canDo: (a) => canDo(a), isDesk: (p) => isDesk(p), decN: () => decideItems().length, dueN: () => dueSoon().length,
   top: () => (inCloud() ? sosPinned(me()) + mySosCard() : '') + msgCard() + assignCard() });
 const AREAS = [
   ['Run the hotel', [['today', 'Today', 'Tasks, roles, rooms and alerts for the day'], ['briefs', 'Rosa briefs', 'Monday GM brief and the monthly summary'], ['decisions', 'Decisions', 'Only the Yes questions in their own areas'], ['safety', 'Safety', 'Exit plan, drills, lone-worker alerts, incidents']]],
@@ -1114,6 +1114,7 @@ function vStaffHome() {
   ${clockFirst ? clock + '<div style="height:12px"></div>' : ''}${roomCard}${roomCard ? '<div style="height:12px"></div>' : ''}
   ${!sess.practice && isDesk(p) ? `<a class="lvcard row" href="#s/map" style="margin-bottom:12px">${I('key')}<div class="tx"><b>${T('Find a room for a guest', 'Buscar cuarto para un huésped')}</b><span>${T('Pick the bed and the place, then show the way', 'Elija la cama y el lugar, y muestre el camino')}</span></div>${I('chev')}</a>` : ''}
   ${next ? `<button class="btn ${roomCard ? '' : 'pri'} big" data-start="${next.id}">${I('chev')}${T('Start', 'Empezar')}: ${esc(tt(next, 'title'))}</button>` : `<div class="rosa"><div class="who">${I('check')}${tasks.length ? T('All done', 'Todo listo') : T('No tasks set', 'Sin tareas')}</div><p>${tasks.length ? T('Every task is done. Thank you.', 'Todas las tareas están listas. Gracias.') : T('No tasks are set for you today. Use the cards below, or ask your manager.', 'No hay tareas para usted hoy. Use las tarjetas de abajo o pregunte a su gerente.')}</p></div>`}
+  ${!sess.practice && isDesk(p) ? etaCard() : ''}
   ${!sess.practice && isDesk(p) ? vBefore(p) + vOpenIssuesCard(p) : ''}
   ${!sess.practice && isNight(p) ? vImOk(p) : ''}
   ${!sess.practice && inCloud() && S.isHk(p) ? `<a class="row" href="#s/path" style="margin-top:16px">${I('list')}<div class="tx"><b>${T('Your room path', 'Tu ruta del cuarto')}</b><span>${T('7 stops, with audio', '7 pasos, con audio')}</span></div>${I('chev')}</a>` : ''}
@@ -1480,6 +1481,7 @@ function render() {
     else if (parts[1] === 'finish') html = vFinish(parts[2]);
     else if (parts[1] === 'clip') html = vClip(parts[2]);
     else if (parts[1] === 'openrooms') html = vOpenRooms();
+    else if (parts[1] === 'eta') html = vEta();
     else if (parts[1] === 'hold') html = vHold();
     else if (parts[1] === 'shuttle') html = vShuttle();
     else if (parts[1] === 'safety') html = vSafety();
@@ -1502,7 +1504,7 @@ function render() {
   if (document.getElementById('sig')) initSig();
   if (document.getElementById('pushState')) paintPush();
   // These screens refresh in place, so a tap far down the page never jumps to the top.
-  if (same && /^(m|m\/all|m\/board|m\/decide|s|s\/rooms|s\/map|)$/.test(h)) window.scrollTo(0, y); else if (!h.startsWith('s/task')) window.scrollTo(0, 0);
+  if (same && /^(m|m\/all|m\/board|m\/decide|s|s\/rooms|s\/eta|s\/map|)$/.test(h)) window.scrollTo(0, y); else if (!h.startsWith('s/task')) window.scrollTo(0, 0);
   maybeOpen(p);
 }
 // go() followed by render() has already drawn this screen: don't draw it twice.
