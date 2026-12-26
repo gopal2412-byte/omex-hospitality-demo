@@ -1325,7 +1325,7 @@ function vAsk() {
 // ---------- rooms on hold: repairs, checks, release (items 1 and 2) ----------
 const isMaint = (p) => p.roles.some(r => S.role(r)?.team === 'Maintenance');
 const isHeadHk = (p) => p.roles.some(r => /^head housekeeper/i.test(S.role(r)?.name_en || ''));
-const isLaundry = (p) => p.roles.some(r => S.role(r)?.team === 'Laundry');
+const isLaundry = (p) => p.roles.some(r => S.role(r)?.team === 'Laundry' || /laundry/i.test(S.role(r)?.name_en || ''));
 const isMgrNow = () => inCloud() && (S.d.me?.owner || lvlOf('today') === 'do');
 const photoForm = (id, pre, btnAttr, label) => `<label class="card" style="display:block;text-align:center;border-style:dashed;margin:8px 0"><b>${T('Take a photo of the room', 'Tome una foto del cuarto')}</b><span style="display:block;color:var(--muted);font-size:13px;margin-top:4px">${T('Room only. No guests, no bags.', 'Solo el cuarto. Sin huéspedes ni maletas.')}</span><input type="file" id="${pre}-${id}" accept="image/*" capture="environment" style="position:absolute;opacity:0;width:1px;height:1px"></label><button class="btn pri" ${btnAttr}="${id}">${label}</button>`;
 function holdCard(i, inner) {
