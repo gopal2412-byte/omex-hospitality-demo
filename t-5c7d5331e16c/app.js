@@ -9,7 +9,7 @@ document.title = APP_NAME;
 import * as Live from './living.js';
 import { vendorsInit, vVendors } from './vendors.js';
 import { assignInit, vAssign, assignRow, assignCard, assignSelect } from './assign.js';
-import { liveInit, vLive, msgCard, photoAsk, sampleDay, cheer, paceForm, etaCard, vEta } from './live.js';
+import { liveInit, vLive, msgCard, photoAsk, sampleDay, cheer, paceForm, etaCard, vEta, lbAfter } from './live.js';
 let PIPD = null, pipTried = false; // PIP data is private: read from the database for the owner only, never shipped in the app files
 import { ROOMS as HR, roomOf } from './hotel.js';
 const $app = document.getElementById('app');
@@ -30,7 +30,7 @@ const me = () => sess.pid && S.person(sess.pid);
 const inCloud = () => !!S.cloud;
 assignInit({ get S() { return S; }, I, esc, header: (o) => header(o), render: () => render(), toast: (m) => toast(m), inCloud: () => inCloud(), todayIso: () => todayIso(), usDay: (d) => usDay(d) });
 vendorsInit({ I, esc, header: (o) => header(o), render: () => render(), people: () => ((S.d && S.d.people) || (S.db && S.db.people) || []).map(p => p.name).filter(Boolean) });
-liveInit({ S, I, esc, T: (a, b) => T(a, b), L: () => L(), me: () => me(), header: (o) => header(o), render: () => render(), toast: (m) => toast(m), inCloud: () => inCloud(), rstat: (r) => rstat(r), setRs: (r, k) => setRs(r, k), canSee: (a) => canSee(a), canDo: (a) => canDo(a), isDesk: (p) => isDesk(p), decN: () => decideItems().length, dueN: () => dueSoon().length,
+liveInit({ S, I, esc, T: (a, b) => T(a, b), L: () => L(), me: () => me(), header: (o) => header(o), render: () => render(), toast: (m) => toast(m), toastUndo: (m, u) => toastUndo(m, u), inCloud: () => inCloud(), rstat: (r) => rstat(r), setRs: (r, k) => setRs(r, k), canSee: (a) => canSee(a), canDo: (a) => canDo(a), isDesk: (p) => isDesk(p), decN: () => decideItems().length, dueN: () => dueSoon().length,
   top: () => (inCloud() ? sosPinned(me()) + mySosCard() : '') + msgCard() + assignCard() });
 const AREAS = [
   ['Run the hotel', [['today', 'Today', 'Tasks, roles, rooms and alerts for the day'], ['briefs', 'Rosa briefs', 'Monday GM brief and the monthly summary'], ['decisions', 'Decisions', 'Only the Yes questions in their own areas'], ['safety', 'Safety', 'Exit plan, drills, lone-worker alerts, incidents']]],
@@ -1500,6 +1500,7 @@ function render() {
   const same = h === lastHash; if (!same) document.querySelectorAll('.toast.undo').forEach(x => x.remove()); // an old Undo must not follow you to another screen
   lastHash = h; lastAt = performance.now(); document.body.classList.toggle('still', same); const y = scrollY;
   $app.innerHTML = html + (p && !sess.practice && (!inCloud() || p.owner || S.d.fitToday === 'agreed') ? cheer(parts[1]) : '');
+  lbAfter();
   paintScene(p, parts, html);
   if (document.getElementById('sig')) initSig();
   if (document.getElementById('pushState')) paintPush();

@@ -3,7 +3,7 @@
 // Rooms come from the room board, people from their clock-ins. Facts about a person are plain counts, never a score.
 import { Cloud } from './cloud.js';
 let X = null; // { S, I, esc, T, L, me, header, render, toast, inCloud, rstat, setRs, canSee, canDo, decN, dueN, top, isDesk }
-export function liveInit(ctx) { X = ctx; bind(); setInterval(() => { if (document.hidden || !X.me()) return; const was = eta; if (/^(#m|#s|#s\/eta)?$/.test(location.hash)) etaRefresh(); if (eta !== was && /^#s/.test(location.hash)) again(); }, 15e3); setInterval(() => { if (atHome() && !document.hidden && Object.values(X.S.d.timers || {}).some(t => t.started_at && !t.finished_at)) again(); }, 20e3); }
+export function liveInit(ctx) { X = ctx; bind(); bindDrag(); setInterval(() => { if (document.hidden || !X.me()) return; const was = eta; if (/^(#m|#s|#s\/eta)?$/.test(location.hash)) etaRefresh(); if (eta !== was && /^#s/.test(location.hash)) again(); }, 15e3); setInterval(() => { if (atHome() && !document.hidden && Object.values(X.S.d.timers || {}).some(t => t.started_at && !t.finished_at)) again(); }, 20e3); }
 
 const ST = { ready: ['Ready', 'Listo'], cleaning: ['Cleaning', 'Limpiando'], check: ['To check', 'Por revisar'], dirty: ['Dirty', 'Sucio'], ooo: ['Out', 'Fuera'], unknown: ['Not known', 'No se sabe'] };
 const LONG = { ready: 'Ready', cleaning: 'Being cleaned', check: 'Waiting for a check', dirty: 'Dirty', ooo: 'Out of order', unknown: 'Not known right now' };
@@ -13,7 +13,7 @@ const QLABEL = { praise: 'Say thank you' };
 // The switch above the rooms. It opens on the rooms still to get ready; it never hides a room that is over time or out of order.
 const VIEW = { prep: ['Getting ready', 'En preparación'], ready: ['Available', 'Disponibles'], all: ['All rooms', 'Todos'] };
 const inPrep = (k) => k === 'dirty' || k === 'cleaning' || k === 'check';
-let view = 'prep', filt = '', sel = null, msgOpen = false, draft = '', quick = '', busy = false, prev = {}, opened = 0;
+let view = 'prep', filt = '', sel = null, msgOpen = false, draft = '', quick = '', busy = false, prev = {}, was = {}, opened = 0;
 const facts = new Map(), urls = new Map();
 const atHome = () => /^(#m)?$/.test(location.hash);
 const first = (n) => String(n || '').split(' ')[0];
@@ -85,14 +85,48 @@ const promKey = () => `omex-eta-${X.S.d.hotel.name}-${X.S.today()}`;
 const getProm = () => { try { return JSON.parse(localStorage.getItem(promKey()) || '{}'); } catch { return {}; } };
 const setProm = (p) => { try { localStorage.setItem(promKey(), JSON.stringify(p)); } catch { /* full or private: only the "was" time is lost */ } };
 const etaUser = () => { const p = X.me(); return !!p && (X.isDesk(p) || X.canSee('today')); };
+// How today's real speed compares with the target: per person after 2 rooms, for the hotel after 3, otherwise as planned.
+function speedOf(ts) {
+  const f = (l, min) => l.length >= min ? Math.min(1.5, Math.max(.7, l.reduce((s, t) => s + t.took_min / t.target_min, 0) / l.length)) : null, hf = f(ts, 3) ?? 1;
+  return (id) => f(ts.filter(t => t.person_id === id), 2) ?? hf;
+}
+const doneTimers = () => Object.values(X.S.d.timers || {}).filter(t => t.took_min != null && t.target_min && (t.pace !== 'check' || t.checked_at));
+// Every room still to do today: when it should be ready, working through each housekeeper's list in order.
+function forecast(tm) {
+  const S = X.S, cfg = pace(), chk = cfg.check ?? 5, of = speedOf(doneTimers()), held = new Set([...(S.d.hold || [])].filter(i => i.status !== 'repair_released').map(i => String(i.room_no))), at = {}, free = {}; let none = 0;
+  if (S.d.plan?.day !== S.today() && !Object.keys(S.d.timers || {}).length) return { at, none: S.d.rooms.filter(r => X.rstat(r) === 'dirty').length };
+  S.d.rooms.forEach(r => { const t = timer(r, X.rstat(r)); if (!t?.on || held.has(r.no)) return; const id = t.who?.id || '', lft = Math.max((t.tgt || 20) * of(id) - t.min, 5); free[id] = (free[id] || 0) + lft; at[r.no] = Date.now() + (free[id] + chk) * 6e4; });
+  const on = new Set(tm.filter(t => t.st !== 'late').map(t => t.p.id)), by = S.d.plan?.day === S.today() ? S.d.plan.by || {} : {};
+  on.forEach(id => roomsOf(id).forEach(r => { if (X.rstat(r) !== 'dirty' || !cfg[r.kind] || held.has(r.no)) return; free[id] = (free[id] || 0) + cfg[r.kind] * of(id); at[r.no] = Date.now() + (free[id] + chk) * 6e4; }));
+  S.d.rooms.forEach(r => { if (X.rstat(r) === 'dirty' && !on.has(by[r.no])) none++; });
+  Object.keys(at).forEach(k => { at[k] = Math.ceil(at[k] / 3e5) * 3e5; }); return { at, none };
+}
+let ahead = 0, fc = { at: {}, none: 0 }, base = 0;
+const STEP = 5 * 6e4, start = () => Math.floor(Date.now() / STEP) * STEP;
+function aheadBar() {
+  const { I, T } = X, last = Math.max(0, ...Object.values(fc.at)); if (!last) return ''; base = start(); if (ahead && ahead <= base) ahead = 0; if (ahead > last) ahead = last;
+  const c = new Date(base), three = new Date(c.toLocaleString('en-US', { timeZone: tz() })), off = (15 * 60 - three.getHours() * 60 - three.getMinutes()) * 6e4, ci = off > 0 && base + off < last ? base + off : 0;
+  return `<div class="lbah${ahead ? ' on' : ''}"><div class="lbaht"><b id="lbaht"></b><span id="lbahn"></span></div><input type="range" id="lbah" min="0" max="${(last - base) / STEP}" value="${ahead ? Math.round((ahead - base) / STEP) : 0}" aria-label="${T('Slide to see which rooms are ready later', 'Deslice para ver qué cuartos estarán listos')}"><div class="lbahb"><button class="chip" data-lbah="0">${T('Now', 'Ahora')}</button>${ci ? `<button class="chip ci" data-lbah="${ci}">3 PM check-in</button>` : ''}<button class="chip" data-lbah="${last}">${T('All done', 'Todo listo')}</button></div></div>`;
+}
+// Moves with the finger: only classes and words change, the board is not drawn again.
+function showAhead() {
+  const { T, S } = X, h = document.getElementById('lbaht'); if (!h) return; let k = 0;
+  Object.values(fc.at).forEach(v => { if (ahead && v <= ahead) k++; });
+  document.querySelectorAll('.lbb [data-lbr]').forEach(e => e.classList.toggle('will', !!ahead && fc.at[e.dataset.lbr] <= ahead));
+  const now = S.d.rooms.filter(r => X.rstat(r) === 'ready').length;
+  h.textContent = ahead ? `${T('About', 'Como a las')} ${clock(ahead)}` : T('Slide to look ahead', 'Deslice para ver más tarde');
+  document.getElementById('lbahn').textContent = ahead ? `${now + k} ${T('of', 'de')} ${S.d.rooms.length} ${T('ready', 'listos')}, ${k} ${T('more than now', 'más que ahora')}` : `${now} ${T('ready now', 'listos ahora')}${fc.none ? `. ${fc.none} ${T('dirty with nobody working on them', 'sucios sin nadie en turno')}` : ''}`;
+  h.closest('.lbah').classList.toggle('on', !!ahead); const i = document.getElementById('lbah'); i.style.setProperty('--v', (+i.max ? i.value / i.max * 100 : 0) + '%');
+}
 function localEta() {
   const S = X.S, cfg = pace(), chk = cfg.check ?? 5, ts = Object.values(S.db.timers || {}).filter(t => t.took_min != null && t.target_min && (t.pace !== 'check' || t.checked_at));
-  const f = (l, min) => l.length >= min ? Math.min(1.5, Math.max(.7, l.reduce((s, t) => s + t.took_min / t.target_min, 0) / l.length)) : null, hf = f(ts, 3) ?? 1, of = (id) => f(ts.filter(t => t.person_id === id), 2) ?? hf;
+  const of = speedOf(ts);
   const out = [], free = {};
   S.d.rooms.forEach(r => { const st = X.rstat(r), t = timer(r, st); if (t?.on) { const lft = Math.max((t.tgt || 20) * of(t.who?.id) - t.min, 5); if (t.who) free[t.who.id] = Math.max(free[t.who.id] || 0, lft); out.push({ no: r.no, kind: r.kind, state: 'cleaning', late: !!t.over, eta: up5(Date.now() + (lft + chk) * 6e4) }); } else if (t?.look) out.push({ no: r.no, kind: r.kind, state: 'check', eta: null }); });
   team().filter(t => t.st !== 'late' && S.isHk(t.p)).forEach(({ p }) => { const r = S.roomsFor(p.id).find(x => X.rstat(x) === 'dirty' && cfg[x.kind]); if (r) out.push({ no: r.no, kind: r.kind, state: 'next', late: false, eta: up5(Date.now() + ((free[p.id] || 0) + cfg[r.kind] * of(p.id) + chk) * 6e4) }); });
   return { at: new Date().toISOString(), check: chk, done: ts.length, diff: ts.length ? Math.round(ts.reduce((s, t) => s + t.took_min - t.target_min, 0) / ts.length) : null, rooms: out.sort((a, b) => (a.eta || '9').localeCompare(b.eta || '9') || a.no.localeCompare(b.no)) };
 }
+export const lbAfter = () => { showAhead(); };
 export function etaRefresh() {
   if (etaBusy || !X.me() || !etaUser() || (X.inCloud() && !X.S.d.roomsLoaded)) return; const S = X.S, st = Object.fromEntries(S.d.rooms.map(r => [r.no, X.rstat(r)]));
   const sig = X.me().id + S.today() + S.d.rooms.map(r => st[r.no][0] + (S.d.plan?.by?.[r.no] || '').slice(-3)).join(); if (eta && sig === etaSig && Date.now() - etaAt < EVERY) return;
@@ -177,10 +211,11 @@ export function vLive() {
   const mine = sel?.p ? new Set(roomsOf(sel.p).map(r => r.no)) : null;
   const lit = sel?.r ? (r) => r.no === sel.r : mine?.size ? (r) => mine.has(r.no) : filt ? (r) => st[r.no] === filt : null;
   const pop = Object.keys(prev).length ? new Set(rooms.filter(r => st[r.no] === 'ready' && prev[r.no] && prev[r.no] !== 'ready').map(r => r.no)) : new Set(); prev = st;
+  fc = forecast(tm); const can = X.canDo('today'), old = was; was = st; const moved = (no) => old[no] && old[no] !== st[no] && !pop.has(no);
   const box = (r, i, f) => { const k = st[r.no], t = tr[r.no], hot = k === 'cleaning' && t?.over ? ' over' : k === 'ready' && t?.early && t.fresh ? ' early' : '', sub = hot === ' over' ? `+${t.over}` : hot ? `−${t.early}` : k === 'cleaning' && t?.tgt ? `${t.min}/${t.tgt}` : k === 'cleaning' && t ? `${t.min} min` : k === 'dirty' || k === 'cleaning' ? name(r.no) : k === 'check' ? ST.check[es] : k === 'ooo' ? ST.ooo[es] : '';
-    return `<button class="lbr ${k}${hot}${lit?.(r) ? ' lit' : ''}${pop.has(r.no) ? ' pop' : ''}" data-lbr="${esc(r.no)}" aria-label="${T('Room', 'Cuarto')} ${esc(r.no)}, ${esc(LONG[k])}${sub && k !== 'ooo' ? ', ' + esc(name(r.no) || '') : ''}${t?.over ? `, ${t.over} minutes over, may need help` : hot ? `, done ${t.early} minutes early` : ''}" style="animation-delay:${f * 90 + i * 12}ms"><b>${esc(r.no)}</b>${sub ? `<small>${esc(sub)}${hot ? '<u> min</u>' : ''}</small>` : ''}${k === 'cleaning' && t?.tgt ? `<i style="width:${Math.min(100, t.min / t.tgt * 100)}%"></i>` : ''}</button>`; };
+    return `<button class="lbr ${k}${hot}${lit?.(r) ? ' lit' : ''}${pop.has(r.no) ? ' pop' : moved(r.no) ? ' flip' : ''}${view === 'ready' && fc.at[r.no] && !t?.over ? ' later' : ''}${can && k === 'dirty' ? ' can' : ''}" data-lbr="${esc(r.no)}" aria-label="${T('Room', 'Cuarto')} ${esc(r.no)}, ${esc(LONG[k])}${sub && k !== 'ooo' ? ', ' + esc(name(r.no) || '') : ''}${t?.over ? `, ${t.over} minutes over, may need help` : hot ? `, done ${t.early} minutes early` : ''}" style="animation-delay:${f * 90 + i * 12}ms"><b>${esc(r.no)}</b>${sub ? `<small>${esc(sub)}${hot ? '<u> min</u>' : ''}</small>` : ''}${fc.at[r.no] ? `<em>${clock(fc.at[r.no]).replace(/ [AP]M/, '')}</em>` : ''}${k === 'cleaning' && t?.tgt ? `<i style="width:${Math.min(100, t.min / t.tgt * 100)}%"></i>` : ''}</button>`; };
   const says = rooms.map(r => ({ r, t: tr[r.no] })).filter(x => x.t && (x.t.over || x.t.look || (x.t.early && x.t.fresh))).sort((a, b) => (b.t.over || 0) - (a.t.over || 0)).slice(0, 4);
-  const shown = (r) => { const k = st[r.no], t = tr[r.no]; return view === 'all' || k === 'ooo' || k === 'unknown' || !!t?.over || r.no === sel?.r || !!mine?.has(r.no) || (view === 'prep' ? inPrep(k) || !!(t?.early && t.fresh) || pop.has(r.no) : k === 'ready'); };
+  const shown = (r) => { const k = st[r.no], t = tr[r.no]; return view === 'all' || k === 'ooo' || k === 'unknown' || !!t?.over || r.no === sel?.r || !!mine?.has(r.no) || (view === 'prep' ? inPrep(k) || !!(t?.early && t.fresh) || pop.has(r.no) : k === 'ready' || !!fc.at[r.no]); };
   const seen = rooms.filter(shown), cnt = { prep: rooms.filter(r => inPrep(st[r.no])).length, ready: n('ready'), all: rooms.length };
   const floors = [...new Set(seen.map(r => r.floor))].sort((a, b) => b - a), on = tm.filter(t => t.st !== 'late').length, late = tm.length - on;
   const keys = (view === 'ready' ? ['ooo', 'unknown'] : ['cleaning', 'check', 'dirty', 'ooo', 'unknown']).filter(n);
@@ -191,12 +226,19 @@ export function vLive() {
   ${says.length ? `<div class="lbv">${says.map(({ r, t }) => `<button class="${t.over ? 'over' : t.look ? 'look' : 'early'}" data-lbr="${esc(r.no)}"><b>${esc(r.no)}</b><span>${esc(first(t.who?.name) || T('Nobody set', 'Sin asignar'))}, ${t.over ? `${t.min} ${T('of', 'de')} ${t.tgt} min. ${T('May need help', 'Puede necesitar ayuda')}` : t.look ? `${T('done in', 'listo en')} ${t.min} ${T('of', 'de')} ${t.tgt} min. ${T('Check it first', 'Revisar primero')}` : `${t.early} min ${T('early', 'antes')}${thanked(r.no) ? `. ${T('Thank-you sent', 'Gracias enviadas')}` : ''}`}</span></button>`).join('')}</div>` : ''}
   ${keys.length ? `<div class="lbk">${keys.map(k => `<button class="${k}" data-lbk="${k}" aria-pressed="${filt === k}"><b>${n(k)}</b> <span>${k === 'ooo' ? T('Out of order', 'Fuera de servicio') : ST[k][es]}</span></button>`).join('')}</div>` : ''}
   ${view === 'prep' && !cnt.prep && !n('unknown') ? `<p class="lbdone">${I('check')}${T('Every room is ready.', 'Todos los cuartos están listos.')}</p>` : ''}
+  ${aheadBar()}${can && n('dirty') ? `<p class="lbhint">${T('Hold a dirty room and drag it to give it to someone.', 'Mantenga un cuarto sucio y arrástrelo para asignarlo.')}</p>` : ''}
   <div class="lbb${view === 'all' ? '' : ' big'}${lit ? ' dim' : ''}">${floors.map((f, j) => `<section><h2><span>${T('Floor', 'Piso')} </span>${f}</h2><div class="lbg">${seen.filter(r => r.floor === f).map((r, i) => box(r, i, j)).join('')}</div></section>`).join('')}</div>
   <h2 class="lbh" id="lbw">${T('Working now', 'Trabajando ahora')}<span>${on} ${T('on the clock', 'en turno')}${late ? `, ${late} ${T('not in yet', 'sin llegar')}` : ''}</span></h2>
-  ${tm.length ? `<div class="lbp${sel?.p ? ' sel' : ''}">${tm.map(t => `<button class="${t.st}${sel?.p === t.p.id ? ' me' : ''}" data-lbp="${esc(t.p.id)}">${pic(t)}<b>${esc(first(t.p.name))}</b><small>${t.st === 'late' ? T('Not in yet', 'Sin llegar') : t.st === 'brk' ? T('On a break', 'En descanso') : esc(roleName(t.p))}</small></button>`).join('')}</div>` : `<p class="sub">${T('Nobody is clocked in. People show here when they clock in on their phone.', 'Nadie ha marcado entrada. Las personas aparecen aquí al marcar entrada.')}</p>`}
+  ${tm.length ? `<div class="lbp${sel?.p ? ' sel' : ''}">${tm.map(t => `<button class="${t.st}${sel?.p === t.p.id ? ' me' : ''}" data-lbp="${esc(t.p.id)}">${ring(t, st)}<b>${esc(first(t.p.name))}</b><small>${t.st === 'late' ? T('Not in yet', 'Sin llegar') : t.st === 'brk' ? T('On a break', 'En descanso') : esc(roleName(t.p))}</small></button>`).join('')}</div>` : `<p class="sub">${T('Nobody is clocked in. People show here when they clock in on their phone.', 'Nadie ha marcado entrada. Las personas aparecen aquí al marcar entrada.')}</p>`}
   <div class="lbn">${due ? `<a class="pill" href="#m/renew">${I('clock')}${due} ${T('due soon', 'por vencer')}</a>` : ''}<a class="pill" href="#m/team">${I('users')}${T('Everyone today', 'Todos hoy')}</a></div>
   ${X.inCloud() ? '' : `<p class="note">Sample rooms, people and pictures.</p>`}</div>
   ${sel ? `<aside class="lbs" aria-label="Details"><button class="iconbtn lbx" data-lbx aria-label="Close">${I('x')}</button>${sel.p ? person(tm) : room(st, by, tr[sel.r], stat)}</aside>` : ''}</div>`;
+}
+// Rooms done today as a ring around the picture, and the room they are in now.
+function ring(t, st) {
+  const rs = X.S.isHk(t.p) && t.st !== 'late' ? roomsOf(t.p.id) : []; if (!rs.length) return pic(t);
+  const k = (r) => st[r.no] || X.rstat(r), d = rs.filter(r => ['ready', 'check'].includes(k(r))).length, c = rs.find(r => k(r) === 'cleaning');
+  return `<span class="lbring" style="--p:${Math.round(d / rs.length * 100)}%">${pic(t)}${c ? `<em${timer(X.S.d.rooms.find(x => x.no === c.no), 'cleaning')?.over ? ' class="over"' : ''}>${X.esc(c.no)}</em>` : ''}</span>`;
 }
 const row = (a, b) => `<div><dt>${a}</dt><dd>${b}</dd></div>`;
 function room(st, by, t, stat) {
@@ -205,6 +247,7 @@ function room(st, by, t, stat) {
   return `<div class="lbwho"><div><h1>Room ${esc(no)}</h1><p>${LONG[k]}</p></div></div>${t ? `<div class="lbtm${t.over ? ' over' : t.early ? ' early' : ''}"><p><b>${t.min}</b> ${t.tgt ? `of ${t.tgt} ` : ''}min</p><div class="lbbar"><i style="width:${t.tgt ? Math.min(100, t.min / t.tgt * 100) : 0}%"></i></div><p>${t.on ? (t.over ? `${t.over} min over. ${esc(first(t.who?.name) || 'They')} may need help.` : t.tgt ? `${t.tgt - t.min} min left` : 'No target for this room') : t.look ? 'Done in under half the time. Look at the room before you praise it.' : t.early ? `${t.early} min early.${thanked(no) ? ' Your thank-you was sent.' : ''}` : t.pace === 'over' ? `${t.min - t.tgt} min over the target` : 'Done on time'}</p></div>` : ''}${t?.over && t.who && X.canDo('today') ? `<button class="btn pri lbw" data-lbhelp="${esc(t.who.id)}">${I('send')}Ask if ${esc(first(t.who.name))} needs help</button>` : ''}${t?.look && X.canDo('today') ? `<button class="btn pri lbw" data-lbok="${esc(no)}">${I('check')}I checked it, room is good</button>` : ''}${why ? `<p class="lbnow">${esc(why)}</p>` : ''}
   <dl>${etaOf(no) ? row('Ready by', `About ${clock(etaOf(no).eta)}`) : ''}${row('Floor', r.floor)}${w ? row('Housekeeper', esc(w.name)) : ''}</dl>
   ${w ? `<button class="btn lbw" data-lbp="${esc(w.id)}">See ${esc(first(w.name))}</button>` : ''}
+  ${X.canDo('today') && k === 'dirty' && hks().length ? `<h2>Give it to</h2><div class="lbq">${hks().map(({ p }) => `<button class="chip" data-lbgive="${esc(no)}|${esc(p.id)}" aria-pressed="${by[no] === p.id}">${esc(first(p.name))}</button>`).join('')}</div>` : ''}
   ${X.canDo('today') && k !== 'unknown' ? `<h2>Change it</h2><div class="lbq">${['ready', 'cleaning', 'dirty', 'ooo'].map(x => `<button class="chip" data-lbs="${esc(no)}|${x}" aria-pressed="${stat[no] === x}">${x === 'ooo' ? 'Out of order' : ST[x][0]}</button>`).join('')}</div>` : ''}`;
 }
 function person(tm) {
@@ -254,13 +297,64 @@ async function small(file) {
   finally { URL.revokeObjectURL(u); }
 }
 
+// ---------- give a room to someone ----------
+const hks = () => team().filter(t => t.st !== 'late' && X.S.isHk(t.p));
+const left = (id) => roomsOf(id).filter(r => ['dirty', 'cleaning'].includes(X.rstat(r))).length;
+async function give(no, pid, quiet) {
+  const S = X.S, { T } = X; if (!S.db.plan || S.db.plan.day !== S.today()) S.db.plan = { day: S.today(), by: {}, ready: {} };
+  const plan = S.db.plan, old = plan.by[no] || null, oldR = plan.ready[no] ?? null; if (old === pid) return;
+  const at = pid ? Math.max(0, ...Object.keys(plan.by).filter(x => plan.by[x] === pid).map(x => plan.ready[x] || 0)) + 1 : null;
+  const set = (p, r) => { if (p) { plan.by[no] = p; plan.ready[no] = r; } else { delete plan.by[no]; delete plan.ready[no]; } };
+  set(pid, at); X.render();
+  if (!X.inCloud()) { S.readyTimes(); S.save(); X.render(); }
+  else try { const day = new Date().toLocaleDateString('en-CA', { timeZone: tz() }); await Cloud.req(`/rest/v1/room_status?hotel_id=eq.${await Cloud.hotelId()}&day=eq.${day}&no=eq.${encodeURIComponent(no)}`, { method: 'PATCH', body: JSON.stringify({ assigned_to: pid, ready_min: at }) }); }
+  catch (x) { if (S.db.plan.by[no] === pid) { const q = S.db.plan; if (old) { q.by[no] = old; q.ready[no] = oldR; } else { delete q.by[no]; delete q.ready[no]; } } X.toast(x.message); X.render(); return; }
+  if (!quiet) X.toastUndo(`${T('Room', 'Cuarto')} ${no}: ${first(S.person(pid)?.name)}`, () => give(no, old, true));
+}
+// Press and hold (or drag with a mouse): the housekeepers come up as a row to drop on.
+let drag = null, dropped = 0;
+function dragStart() {
+  const { esc, T } = X, l = hks(); if (!l.length) { X.toast(T('No housekeeper is clocked in', 'Ninguna persona de limpieza en turno')); drag = null; return; }
+  drag.on = true; navigator.vibrate?.(15); document.body.classList.add('lbdrag'); getSelection()?.removeAllRanges();
+  drag.g = Object.assign(document.createElement('div'), { className: 'lbghost', textContent: drag.no }); drag.k = Object.assign(document.createElement('div'), { className: 'lbdock' });
+  drag.k.innerHTML = `<p>${T('Drop room', 'Suelte el cuarto')} ${esc(drag.no)} ${T('on someone', 'sobre alguien')}</p><div>${l.map(t => `<span data-drop="${esc(t.p.id)}">${pic(t)}<b>${esc(first(t.p.name))}</b><small>${left(t.p.id)} ${T('to do', 'por hacer')}</small></span>`).join('')}</div>`;
+  document.body.append(drag.k, drag.g); dragMove(drag.x, drag.y);
+}
+function dragMove(x, y) {
+  drag.g.style.transform = `translate(${x - 38}px,${y - 62}px)`; const o = document.elementFromPoint(x, y)?.closest?.('[data-drop]')?.dataset.drop || null;
+  if (o !== drag.over) { drag.over = o; if (o) navigator.vibrate?.(10); drag.k.querySelectorAll('[data-drop]').forEach(e => e.classList.toggle('in', e.dataset.drop === o)); }
+}
+function dragEnd(drop) {
+  if (!drag) return; const d = drag; clearTimeout(d.t); drag = null; if (!d.on) return; dropped = Date.now();
+  d.g.remove(); d.k.remove(); document.body.classList.remove('lbdrag'); if (drop && d.over) give(d.no, d.over);
+}
+function bindDrag() {
+  document.addEventListener('pointerdown', (e) => {
+    const b = e.target.closest?.('.lbb .lbr.can'); if (!b || e.button || !e.isPrimary) return; dragEnd(false);
+    drag = { no: b.dataset.lbr, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, touch: e.pointerType !== 'mouse', id: e.pointerId };
+    if (drag.touch) drag.t = setTimeout(() => { if (drag) dragStart(); }, 320);
+  });
+  document.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return; drag.x = e.clientX; drag.y = e.clientY; const far = Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy);
+    if (!drag.on) { if (drag.touch) { if (far > 10) { clearTimeout(drag.t); drag = null; } return; } if (far > 6) dragStart(); }
+    if (drag?.on) dragMove(e.clientX, e.clientY);
+  });
+  document.addEventListener('pointerup', () => dragEnd(true)); document.addEventListener('pointercancel', () => dragEnd(false));
+  document.addEventListener('touchmove', (e) => { if (drag?.on) e.preventDefault(); }, { passive: false });
+  document.addEventListener('contextmenu', (e) => { if (e.target.closest?.('.lbr.can')) e.preventDefault(); });
+  document.addEventListener('click', (e) => { if (Date.now() - dropped < 350) { e.preventDefault(); e.stopPropagation(); dropped = 0; } }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && drag) dragEnd(false); });
+}
+
 // ---------- taps ----------
 function open(s) { sel = s; filt = ''; msgOpen = false; draft = ''; quick = ''; opened = scrollY; X.render(); document.querySelector('.lbx')?.focus({ preventScroll: true }); }
 function close() { const y = opened; sel = null; msgOpen = false; draft = ''; X.render(); if (innerWidth < 901) scrollTo(0, y); }
 function bind() {
   document.addEventListener('click', async (e) => {
     const b = e.target.closest('button,a'); if (!b) return; const d = b.dataset, { S, T } = X;
-    if (d.lbnews) { news = news.filter(n => n.no !== d.lbnews); X.render(); }
+    if (d.lbah !== undefined) { ahead = +d.lbah; const i = document.getElementById('lbah'); if (i) i.value = ahead ? Math.round((ahead - base) / STEP) : 0; showAhead(); }
+    else if (d.lbgive) { const [no, p] = d.lbgive.split('|'); give(no, p); }
+    else if (d.lbnews) { news = news.filter(n => n.no !== d.lbnews); X.render(); }
     else if (d.lbv) { view = d.lbv; filt = ''; sel = null; document.body.classList.remove('still'); X.render(); }
     else if (d.lbk) { sel = null; filt = filt === d.lbk ? '' : d.lbk; X.render(); }
     else if (d.lbp) open({ p: d.lbp });
@@ -286,15 +380,16 @@ function bind() {
     else if (d.lbread) { b.disabled = true; try { if (X.inCloud()) { await Cloud.rpc('read_staff_message', { p_id: d.lbread }); await Cloud.pull(S).catch(() => {}); } else { const m = S.db.msgs.find(x => x.id === d.lbread); if (m) m.read_at = new Date().toISOString(); S.save(); } } catch (x) { X.toast(x.message); } X.render(); }
     else if ('lbskip' in d) { skipped = true; X.render(); }
   });
-  document.addEventListener('input', (e) => { if (e.target.id === 'lbtxt') draft = e.target.value; });
+  document.addEventListener('input', (e) => { if (e.target.id === 'lbah') { ahead = +e.target.value ? base + e.target.value * STEP : 0; showAhead(); } if (e.target.id === 'lbtxt') draft = e.target.value; });
   document.addEventListener('change', async (e) => {
+    if (e.target.id === 'lbah') { e.target.blur(); return; } // the board waits while this has focus
     if (e.target.id !== 'lbcam') return; const f = e.target.files?.[0]; if (!f || sending) return; sending = true; X.render();
     try { await Cloud.clockPhoto(await small(f)); await Cloud.pull(X.S); X.toast(X.T('Thank you. Have a good shift.', 'Gracias. Buen turno.')); } catch (x) { X.toast(x.message || X.T('Could not send the picture', 'No se pudo enviar la foto')); }
     sending = false; X.render();
   });
   document.addEventListener('submit', (e) => { if (e.target.id !== 'paceForm') return; e.preventDefault(); e.stopPropagation(); paceSave(e.target); }, true);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && sel && atHome()) close(); });
-  addEventListener('hashchange', () => { if (!atHome()) { sel = null; filt = ''; msgOpen = false; draft = ''; } });
+  addEventListener('hashchange', () => { if (!atHome()) { sel = null; filt = ''; msgOpen = false; draft = ''; ahead = 0; dragEnd(false); } });
 }
 
 // ---------- the made-up team on this device (never in a real hotel) ----------
